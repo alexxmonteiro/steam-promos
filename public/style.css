@@ -5,7 +5,7 @@
 body { margin:0; padding:0 1.94vw 48px; background:var(--white); color:var(--black); font:16px/1.4 Inter,system-ui,sans-serif; }
 header, nav { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 header { justify-content:space-between; padding:28px 0 8px; }
-h1 { margin:0; font-size:clamp(2rem,3vw,2.6rem); font-weight:700; line-height:1.2; text-transform:uppercase; }
+h1 { display:flex; flex-wrap:nowrap; align-items:center; gap:0 clamp(6px,.8vw,15px); margin:0; font-size:clamp(1rem,7vw,2.6rem); font-weight:700; line-height:1.2; text-transform:uppercase; white-space:nowrap; }
 h2 { margin:0; font-size:1rem; font-weight:700; }
 input, select, button { height:50px; padding:0 8px; border:1px solid var(--black); border-radius:5px; background-color:transparent; color:var(--gray); font:inherit; text-transform:uppercase; }
 input::placeholder { color:var(--gray); opacity:1; }
@@ -35,12 +35,17 @@ article img { width:100%; aspect-ratio:460/215; object-fit:cover; border-bottom:
 .actions { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
 .actions select { height:40px; max-width:100%; font-size:.8rem; }
 a { color:var(--black); font-size:.875rem; font-weight:700; text-transform:uppercase; }
-@media (max-width:800px) {
-  body { padding-inline:16px; }
-  #sort, #store, #list, #refresh { width:100%; }
-  nav label { margin-left:0; }
-}
-#store { width:180px; }
+.tab, .tab:hover { all:unset; cursor:pointer; color:var(--gray); }
+.tab[aria-pressed="true"] { color:var(--black); }
+.sep { width:2px; height:1.15em; background:var(--black); }
+.icon { display:block; width:1.15em; height:1.15em; background:currentColor; -webkit-mask:var(--icon) center / contain no-repeat; mask:var(--icon) center / contain no-repeat; }
+.icon-steam { --icon:url(img/steam.svg); }
+.icon-playstation { --icon:url(img/playstation.svg); }
 .tags { display:flex; flex-wrap:wrap; gap:6px; margin:10px 10px 0; }
 .tag { padding:2px 8px; border:1px solid var(--black); border-radius:5px; font-size:.75rem; font-weight:700; text-transform:uppercase; }
 .tag.solid { background:var(--black); color:var(--white); }
+@media (max-width:800px) {
+  body { padding-inline:16px; }
+  #sort, #list, #refresh { width:100%; }
+  nav label { margin-left:0; }
+}

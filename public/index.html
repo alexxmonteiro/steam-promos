@@ -9,7 +9,13 @@
 </head>
 <body>
   <header>
-    <h1>Promoções Steam</h1>
+    <h1>
+      <button class="tab" data-store="" aria-pressed="true">Canal geral</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="tab" data-store="steam" aria-pressed="false" aria-label="Promoções Steam" title="Promoções Steam"><span class="icon icon-steam" aria-hidden="true"></span></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="tab" data-store="psn" aria-pressed="false" aria-label="Promoções PSN" title="Promoções PSN"><span class="icon icon-playstation" aria-hidden="true"></span></button>
+    </h1>
   </header>
   <nav>
     <input id="search" type="search" placeholder="Buscar por nome" aria-label="Buscar por nome">
@@ -18,11 +24,6 @@
       <option value="lowest">Menor preço</option>
       <option value="highest">Maior preço</option>
       <option value="name">Nome</option>
-    </select>
-    <select id="store" aria-label="Loja">
-      <option value="">Todas as lojas</option>
-      <option value="steam">Steam</option>
-      <option value="psn">PSN</option>
     </select>
     <label>Desconto mínimo (%) <input id="minDiscount" type="number" min="0" max="100" step="5" value="0"></label>
     <select id="list" aria-label="Lista">

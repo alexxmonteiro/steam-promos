@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'steam-inventory';
 let games = [];
+let activeStore = ''; // '' = all stores, 'steam' or 'psn'
 let inventory = {};
 
 // migrates inventories saved by the old Portuguese-named version
@@ -72,7 +73,7 @@ function renderGames() {
     name: (a, b) => a.title.localeCompare(b.title, 'pt-BR'),
   };
   const visible = base
-    .filter((g) => g.title.toLowerCase().includes(term) && (!$('store').value || (g.store || 'steam') === $('store').value) && (list || g.discount >= minDiscount))
+    .filter((g) => g.title.toLowerCase().includes(term) && (!activeStore || (g.store || 'steam') === activeStore) && (list || g.discount >= minDiscount))
     .sort(sorters[$('sort').value]);
 
   $('games').replaceChildren(...(visible.length
@@ -104,6 +105,14 @@ async function loadDeals(force = false) {
   }
 }
 
-for (const id of ['search', 'sort', 'store', 'minDiscount', 'list']) $(id).addEventListener('input', renderGames);
+for (const id of ['search', 'sort', 'minDiscount', 'list']) $(id).addEventListener('input', renderGames);
+const tabs = document.querySelectorAll('.tab');
+for (const tab of tabs) {
+  tab.onclick = () => {
+    activeStore = tab.dataset.store;
+    for (const t of tabs) t.setAttribute('aria-pressed', String(t === tab));
+    renderGames();
+  };
+}
 $('refresh').onclick = () => loadDeals(true);
 loadDeals();
