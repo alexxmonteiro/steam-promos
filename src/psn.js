@@ -11,19 +11,20 @@ function getConfig() {
   try { extraVariables = JSON.parse(process.env.PSN_VARIABLES_EXTRA || '{}'); }
   catch { throw fatal('PSN_VARIABLES_EXTRA não é um JSON válido'); }
   return {
-    hash, categoryId, extraVariables,
+    hash, extraVariables,
+    categoryIds: categoryId.split(',').map((id) => id.trim()).filter(Boolean), // several IDs separated by comma
     operation: process.env.PSN_OPERATION || 'categoryGridRetrieve',
     pageSize: Math.min(Number(process.env.PSN_PAGE_SIZE) || 48, 100),
-    pages: Math.min(Number(process.env.PSN_MAX_PAGES) || 3, 10),
+    pages: Math.min(Number(process.env.PSN_MAX_PAGES) || 10, 30),
   };
 }
 
-async function queryPage(config, offset, attempts = 4) {
+async function queryPage(config, categoryId, offset, attempts = 4) {
   const url = new URL(GQL_URL);
   url.search = new URLSearchParams({
     operationName: config.operation,
     variables: JSON.stringify({
-      id: config.categoryId, pageArgs: { size: config.pageSize, offset }, filterBy: [], facetOptions: [], ...config.extraVariables,
+      id: categoryId, pageArgs: { size: config.pageSize, offset }, filterBy: [], facetOptions: [], ...config.extraVariables,
     }),
     extensions: JSON.stringify({ persistedQuery: { version: 1, sha256Hash: config.hash } }),
   });
@@ -77,15 +78,17 @@ function normalize(p) {
 export async function collectPsnDeals() {
   const config = getConfig();
   const games = new Map();
-  for (let page = 0; page < config.pages; page++) {
-    try {
-      if (page) await sleep(1500 + Math.random() * 1500);
-      const grid = await queryPage(config, page * config.pageSize);
-      for (const p of grid.products) { const game = normalize(p); if (game) games.set(game.id, game); }
-      if (grid.pageInfo?.isLast || !grid.products.length) break;
-    } catch (error) {
-      if (!games.size) throw error;
-      break; // keep what was already collected
+  for (const categoryId of config.categoryIds) {
+    for (let page = 0; page < config.pages; page++) {
+      try {
+        if (page || games.size) await sleep(1500 + Math.random() * 1500);
+        const grid = await queryPage(config, categoryId, page * config.pageSize);
+        for (const p of grid.products) { const game = normalize(p); if (game) games.set(game.id, game); }
+        if (grid.pageInfo?.isLast || !grid.products.length) break;
+      } catch (error) {
+        if (!games.size) throw error;
+        break; // keep what was already collected and move on to the next category
+      }
     }
   }
   if (!games.size) throw new Error('Nenhuma promoção da PSN extraída (categoria sem descontos ou campos mudaram)');

@@ -50,14 +50,15 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 | `PORT` | `3000` | Server port |
 | `STEAM_CC` | `br` | Steam store country (affects prices) |
 | `STEAM_LANG` | `brazilian` | Steam store language |
-| `MAX_PAGES` | `2` | Steam result pages to collect (max 5) |
-| `CACHE_MINUTES` | `15` | Cache duration |
+| `MAX_PAGES` | `10` | Steam result pages of 50 games to collect (max 40) |
+| `STEAM_SORT` | | Optional Steam sort, e.g. `Price_ASC` or `Released_DESC` (empty = relevance) |
+| `CACHE_MINUTES` | `60` | Cache duration |
 | `MIN_DISCOUNT` | `0` | Initial minimum discount (%) |
 | `PSN_SHA256_HASH` | | PSN persisted query hash (required for PSN) |
-| `PSN_CATEGORY_ID` | | PSN deals category ID (required for PSN) |
+| `PSN_CATEGORY_ID` | | PSN deals category ID (required for PSN); several IDs can be separated by commas |
 | `PSN_OPERATION` | `categoryGridRetrieve` | PSN GraphQL operation name |
 | `PSN_PAGE_SIZE` | `48` | PSN items per request (max 100) |
-| `PSN_MAX_PAGES` | `3` | PSN pages to collect (max 10) |
+| `PSN_MAX_PAGES` | `10` | PSN pages to collect per category (max 30) |
 | `PSN_VARIABLES_EXTRA` | | Optional JSON merged into the GraphQL variables |
 | `CRON_TOKEN` | | Secret used by the scheduled refresh |
 | `DISCORD_WEBHOOK_URL` | | Optional webhook for deal alerts |
@@ -78,7 +79,7 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 │   ├── psn.js           # PSN GraphQL collector
 │   ├── history.js       # price history, change detection and alerts
 │   └── fallback.js      # Steam sample data
-├── public/              # index.html, style.css, app.js
+├── public/              # index.html, style.css, app.js, img/ (store icons)
 └── .github/workflows/refresh.yml
 ```
 

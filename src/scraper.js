@@ -15,6 +15,7 @@ async function fetchPage(start, attempts = 3) {
   url.search = new URLSearchParams({
     specials: '1', category1: '998', infinite: '1', start, count: '50',
     cc: process.env.STEAM_CC || 'br', l: process.env.STEAM_LANG || 'brazilian',
+    ...(process.env.STEAM_SORT ? { sort_by: process.env.STEAM_SORT } : {}),
   });
 
   for (let i = 1; ; i++) {
@@ -26,7 +27,7 @@ async function fetchPage(start, attempts = 3) {
       if (!response.ok) throw new Error(`Steam respondeu HTTP ${response.status}`);
       const data = await response.json();
       if (!data.results_html) throw new Error('Resposta da Steam sem results_html');
-      return data.results_html;
+      return { html: data.results_html, total: Number(data.total_count) || Infinity };
     } catch (error) {
       if (i >= attempts) throw error;
       await sleep(1500 * 2 ** (i - 1)); // 1.5 s, 3 s
@@ -58,12 +59,15 @@ export function extractGames(html) {
 }
 
 export async function collectSteamDeals() {
-  const pages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 2, 1), 5);
+  const pages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 10, 1), 40);
   const games = new Map();
-  for (let p = 0; p < pages; p++) {
+  let total = Infinity; // total_count reported by Steam, so we stop at the last page
+  for (let p = 0; p < pages && p * 50 < total; p++) {
     try {
       if (p) await sleep(1000);
-      for (const game of extractGames(await fetchPage(p * 50))) games.set(game.id, game);
+      const page = await fetchPage(p * 50);
+      total = page.total;
+      for (const game of extractGames(page.html)) games.set(game.id, game);
     } catch (error) {
       if (!games.size) throw error;
       break; // keep what was already collected

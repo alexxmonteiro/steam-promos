@@ -8,7 +8,7 @@ import { samples } from './src/fallback.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const CACHE_TTL = (Number(process.env.CACHE_MINUTES) || 15) * 60_000;
+const CACHE_TTL = (Number(process.env.CACHE_MINUTES) || 60) * 60_000;
 const collectors = { steam: collectSteamDeals, psn: collectPsnDeals };
 const state = Object.fromEntries(Object.keys(collectors).map((s) =>
   [s, { cache: null, error: null, inFlight: null, lastAttempt: 0 }]));
@@ -30,7 +30,8 @@ async function refreshStore(store, force) {
       .catch((error) => { s.error = error.message; console.error(`Falha na coleta (${store}):`, error.message); })
       .finally(() => { s.inFlight = null; });
   }
-  await s.inFlight;
+  // with data already cached, answer right away and let the collection finish in the background
+  if (!s.cache || force) await s.inFlight;
 }
 
 async function getDeals(force) {
