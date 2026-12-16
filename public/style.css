@@ -1,42 +1,46 @@
-:root { --branco:#EFEFEF; --preto:#1E1E1E; --cinza:#8F8F8F;
-  --seta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M0 0L15 6L30 0L15 12Z' fill='%238F8F8F'/%3E%3C/svg%3E");
-  --setas:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 24'%3E%3Cpath d='M0 9L9 0L18 9L9 5ZM0 15L9 19L18 15L9 24Z' fill='%238F8F8F'/%3E%3C/svg%3E"); }
+:root { --white:#EFEFEF; --black:#1E1E1E; --gray:#8F8F8F;
+  --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 12'%3E%3Cpath d='M0 0L15 6L30 0L15 12Z' fill='%238F8F8F'/%3E%3C/svg%3E");
+  --arrows:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 24'%3E%3Cpath d='M0 9L9 0L18 9L9 5ZM0 15L9 19L18 15L9 24Z' fill='%238F8F8F'/%3E%3C/svg%3E"); }
 * { box-sizing:border-box; }
-body { margin:0; padding:0 1.94vw 48px; background:var(--branco); color:var(--preto); font:16px/1.4 Inter,system-ui,sans-serif; }
+body { margin:0; padding:0 1.94vw 48px; background:var(--white); color:var(--black); font:16px/1.4 Inter,system-ui,sans-serif; }
 header, nav { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 header { justify-content:space-between; padding:28px 0 8px; }
 h1 { margin:0; font-size:clamp(2rem,3vw,2.6rem); font-weight:700; line-height:1.2; text-transform:uppercase; }
 h2 { margin:0; font-size:1rem; font-weight:700; }
-input, select, button { height:50px; padding:0 8px; border:1px solid var(--preto); border-radius:5px; background-color:transparent; color:var(--cinza); font:inherit; text-transform:uppercase; }
-input::placeholder { color:var(--cinza); opacity:1; }
-select { appearance:none; padding:0 48px 0 10px; background:var(--seta) no-repeat right 10px center / 30px 12px; text-overflow:ellipsis; cursor:pointer; }
-option { background:var(--branco); color:var(--preto); }
+input, select, button { height:50px; padding:0 8px; border:1px solid var(--black); border-radius:5px; background-color:transparent; color:var(--gray); font:inherit; text-transform:uppercase; }
+input::placeholder { color:var(--gray); opacity:1; }
+select { appearance:none; padding:0 48px 0 10px; background:var(--arrow) no-repeat right 10px center / 30px 12px; text-overflow:ellipsis; cursor:pointer; }
+option { background:var(--white); color:var(--black); }
 button { padding:0 16px; cursor:pointer; }
-button:hover { background:var(--preto); color:var(--branco); }
+button:hover { background:var(--black); color:var(--white); }
 button:disabled { opacity:.5; cursor:wait; }
-button:focus-visible, a:focus-visible { outline:2px solid var(--preto); outline-offset:2px; }
+button:focus-visible, a:focus-visible { outline:2px solid var(--black); outline-offset:2px; }
 input:focus, select:focus { outline:none; }
-#busca { flex:1 1 160px; min-width:0; }
-#ordem { width:220px; }
-nav label { display:flex; align-items:center; gap:10px; margin-left:12px; color:var(--cinza); text-transform:uppercase; }
-#minimo { width:70px; padding-left:10px; }
-#minimo::-webkit-inner-spin-button { -webkit-appearance:none; opacity:1; width:18px; height:24px; background:var(--setas) center / contain no-repeat; cursor:pointer; }
-#lista { width:270px; }
-#atualizar { flex-shrink:0; white-space:nowrap; }
-#status { margin:14px 0 20px; color:var(--cinza); font-size:.875rem; }
+#search { flex:1 1 160px; min-width:0; }
+#sort { width:220px; }
+nav label { display:flex; align-items:center; gap:10px; margin-left:12px; color:var(--gray); text-transform:uppercase; }
+#minDiscount { width:70px; padding-left:10px; }
+#minDiscount::-webkit-inner-spin-button { -webkit-appearance:none; opacity:1; width:18px; height:24px; background:var(--arrows) center / contain no-repeat; cursor:pointer; }
+#list { width:270px; }
+#refresh { flex-shrink:0; white-space:nowrap; }
+#status { margin:14px 0 20px; color:var(--gray); font-size:.875rem; }
 main { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr)); gap:10px; }
-article { display:flex; flex-direction:column; border:1px solid var(--preto); border-radius:5px; overflow:hidden; }
-article img { width:100%; aspect-ratio:460/215; object-fit:cover; border-bottom:1px solid var(--preto); }
-.selo { align-self:flex-start; margin:10px 10px 0; padding:2px 8px; border-radius:5px; background:var(--preto); color:var(--branco); font-weight:700; }
-.corpo { display:flex; flex-direction:column; flex:1; gap:10px; padding:10px; }
-.preco { margin:auto 0 0; color:var(--cinza); }
-.preco s { margin-right:8px; }
-.preco strong { color:var(--preto); font-size:1.3rem; }
-.acoes { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
-.acoes select { height:40px; max-width:100%; font-size:.8rem; }
-a { color:var(--preto); font-size:.875rem; font-weight:700; text-transform:uppercase; }
+article { display:flex; flex-direction:column; border:1px solid var(--black); border-radius:5px; overflow:hidden; }
+article img { width:100%; aspect-ratio:460/215; object-fit:cover; border-bottom:1px solid var(--black); }
+.badge { margin:0; padding:2px 8px; border-radius:5px; background:var(--black); color:var(--white); font-weight:700; }
+.info { display:flex; flex-direction:column; flex:1; gap:10px; padding:10px; }
+.price { margin:auto 0 0; color:var(--gray); }
+.price s { margin-right:8px; }
+.price strong { color:var(--black); font-size:1.3rem; }
+.actions { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+.actions select { height:40px; max-width:100%; font-size:.8rem; }
+a { color:var(--black); font-size:.875rem; font-weight:700; text-transform:uppercase; }
 @media (max-width:800px) {
   body { padding-inline:16px; }
-  #ordem, #lista, #atualizar { width:100%; }
+  #sort, #store, #list, #refresh { width:100%; }
   nav label { margin-left:0; }
 }
+#store { width:180px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; margin:10px 10px 0; }
+.tag { padding:2px 8px; border:1px solid var(--black); border-radius:5px; font-size:.75rem; font-weight:700; text-transform:uppercase; }
+.tag.solid { background:var(--black); color:var(--white); }

@@ -1,0 +1,14 @@
+name: Atualizar promoções
+on:
+  schedule:
+    - cron: '0 9,21 * * *' # 2x ao dia (UTC)
+  workflow_dispatch:
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acordar o site e forçar a coleta
+        run: >
+          curl --fail --silent --show-error --retry 4 --retry-delay 30 --retry-all-errors
+          --max-time 240 -X POST -H "Authorization: Bearer ${{ secrets.CRON_TOKEN }}"
+          "${{ secrets.SITE_URL }}/api/refresh"

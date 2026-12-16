@@ -12,23 +12,28 @@
     <h1>Promoções Steam</h1>
   </header>
   <nav>
-    <input id="busca" type="search" placeholder="Buscar por nome" aria-label="Buscar por nome">
-    <select id="ordem" aria-label="Ordenar">
-      <option value="desconto">Maior desconto</option>
-      <option value="menor">Menor preço</option>
-      <option value="maior">Maior preço</option>
-      <option value="nome">Nome</option>
+    <input id="search" type="search" placeholder="Buscar por nome" aria-label="Buscar por nome">
+    <select id="sort" aria-label="Ordenar">
+      <option value="discount">Maior desconto</option>
+      <option value="lowest">Menor preço</option>
+      <option value="highest">Maior preço</option>
+      <option value="name">Nome</option>
     </select>
-    <label>Desconto mínimo (%) <input id="minimo" type="number" min="0" max="100" step="5" value="0"></label>
-    <select id="lista" aria-label="Lista">
+    <select id="store" aria-label="Loja">
+      <option value="">Todas as lojas</option>
+      <option value="steam">Steam</option>
+      <option value="psn">PSN</option>
+    </select>
+    <label>Desconto mínimo (%) <input id="minDiscount" type="number" min="0" max="100" step="5" value="0"></label>
+    <select id="list" aria-label="Lista">
       <option value="">Todas as promoções</option>
-      <option value="quero">Inventário: quero comprar</option>
-      <option value="tenho">Inventário: já tenho</option>
+      <option value="want">Inventário: quero comprar</option>
+      <option value="owned">Inventário: já tenho</option>
     </select>
-    <button id="atualizar">Buscar novamente</button>
+    <button id="refresh">Buscar novamente</button>
   </nav>
   <p id="status" role="status">Buscando promoções…</p>
-  <main id="jogos"></main>
+  <main id="games"></main>
   <script src="app.js"></script>
 </body>
 </html>
