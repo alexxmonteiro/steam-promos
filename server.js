@@ -1,18 +1,39 @@
 import 'dotenv/config';
 import express from 'express';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { collectSteamDeals } from './src/scraper.js';
 import { collectPsnDeals } from './src/psn.js';
 import { compareWithHistory, notify } from './src/history.js';
 import { samples } from './src/fallback.js';
 
-const app = express();
+// ---- config ----
 const PORT = Number(process.env.PORT) || 3000;
 const CACHE_TTL = (Number(process.env.CACHE_MINUTES) || 60) * 60_000;
+const DATA_DIR = process.env.DATA_DIR || 'data';
+const PUBLIC_DIR = fileURLToPath(new URL('./public/', import.meta.url));
 const collectors = { steam: collectSteamDeals, psn: collectPsnDeals };
+
+// ---- state: one cache per store ----
 const state = Object.fromEntries(Object.keys(collectors).map((s) =>
   [s, { cache: null, error: null, inFlight: null, lastAttempt: 0 }]));
+let payload = null; // the API answer (JSON + gzip + ETag), rebuilt only when some store changes
 
+// Last good collection is saved to disk and loaded on startup, so the first visit never waits for the stores.
+const snapshotFile = (store) => `${DATA_DIR}/snapshot-${store}.json`;
+async function loadSnapshots() {
+  for (const store of Object.keys(collectors)) {
+    try { state[store].cache = JSON.parse(await readFile(snapshotFile(store), 'utf8')); } catch { /* no snapshot yet */ }
+  }
+}
+async function saveSnapshot(store, cache) {
+  try { await mkdir(DATA_DIR, { recursive: true }); await writeFile(snapshotFile(store), JSON.stringify(cache)); }
+  catch (error) { console.error('Snapshot não salvo:', error.message); }
+}
+
+// ---- collection ----
 async function refreshStore(store, force) {
   const s = state[store];
   const age = Date.now() - s.lastAttempt;
@@ -21,38 +42,62 @@ async function refreshStore(store, force) {
     s.lastAttempt = Date.now();
     s.inFlight = collectors[store]()
       .then(async (list) => {
-        for (const g of list) { g.store = store; g.platforms ??= ['PC']; }
+        for (const game of list) { game.store = store; game.platforms ??= ['PC']; }
         const changes = await compareWithHistory(store, list);
         s.cache = { games: list, updatedAt: new Date().toISOString() };
         s.error = null;
+        saveSnapshot(store, s.cache);
         await notify(store, changes);
       })
       .catch((error) => { s.error = error.message; console.error(`Falha na coleta (${store}):`, error.message); })
-      .finally(() => { s.inFlight = null; });
+      .finally(() => { s.inFlight = null; payload = null; });
   }
   // with data already cached, answer right away and let the collection finish in the background
   if (!s.cache || force) await s.inFlight;
 }
+const refreshAll = (force) => Promise.all(Object.keys(collectors).map((store) => refreshStore(store, force)));
 
-async function getDeals(force) {
-  await Promise.all(Object.keys(collectors).map((s) => refreshStore(s, force)));
+// ---- API payload: only the fields the page uses, compressed once ----
+const slim = ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url }) =>
+  ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url });
+
+function buildPayload() {
   const stores = {};
   let games = [];
   for (const [store, s] of Object.entries(state)) {
     stores[store] = { source: s.cache ? (s.error ? 'cache' : 'ok') : 'no-data', updatedAt: s.cache?.updatedAt ?? null, error: s.error };
     games = games.concat(s.cache?.games ?? (store === 'steam' ? samples.map((g) => ({ ...g, store: 'steam', platforms: ['PC'] })) : []));
   }
-  return { stores, minDiscount: Number(process.env.MIN_DISCOUNT) || 0, games };
+  const body = JSON.stringify({ stores, minDiscount: Number(process.env.MIN_DISCOUNT) || 0, games: games.map(slim) });
+  return { body, gzip: gzipSync(body), etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` };
 }
 
-app.use(express.static(fileURLToPath(new URL('./public', import.meta.url))));
-app.get('/api/deals', async (req, res) => res.json(await getDeals(req.query.refresh === '1')));
+// ---- app ----
+const app = express();
+app.disable('x-powered-by');
+
+app.get('/api/deals', async (req, res) => {
+  await refreshAll(req.query.refresh === '1');
+  payload ??= buildPayload();
+  res.set({ 'Content-Type': 'application/json; charset=utf-8', ETag: payload.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' });
+  if (req.fresh) return res.sendStatus(304); // the browser already has this exact answer
+  if (req.acceptsEncodings('gzip')) { res.set('Content-Encoding', 'gzip'); return res.send(payload.gzip); }
+  res.send(payload.body);
+});
 
 // called by GitHub Actions: wakes the server up and forces a collection
 app.post('/api/refresh', async (req, res) => {
   if (!process.env.CRON_TOKEN || req.get('authorization') !== `Bearer ${process.env.CRON_TOKEN}`) return res.sendStatus(401);
-  await getDeals(true);
+  await refreshAll(true);
   res.json({ ok: true, stores: Object.fromEntries(Object.entries(state).map(([s, v]) => [s, v.error ?? 'ok'])) });
 });
 
+// images and icons rarely change: one week in cache; html/css/js are revalidated (ETag) so updates show up at once
+app.use(express.static(PUBLIC_DIR, {
+  setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/]img[\\/]/.test(file) ? 'public, max-age=604800' : 'no-cache'),
+}));
+app.get('/favicon.ico', (req, res) => res.sendFile(`${PUBLIC_DIR}img/steam-promos.ico`, { maxAge: '7d' }));
+
+await loadSnapshots();
 app.listen(PORT, () => console.log(`Abra http://localhost:${PORT}`));
+refreshAll(false).catch(() => {}); // warm-up: starts collecting right away, before the first visitor

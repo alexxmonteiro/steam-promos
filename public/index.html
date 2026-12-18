@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Promoções da Steam</title>
+  <link rel="icon" href="img/steam_promos_logo.svg" sizes="any">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.cloudflare.steamstatic.com">
+  <link rel="preconnect" href="https://image.api.playstation.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -33,8 +38,30 @@
     </select>
     <button id="refresh">Buscar novamente</button>
   </nav>
-  <p id="status" role="status">Buscando promoções…</p>
+  <p id="status" role="status"><span id="statusText">Buscando promoções…</span> <span id="count"></span></p>
   <main id="games"></main>
-  <script src="app.js"></script>
+  <div id="sentinel" aria-hidden="true"></div>
+
+  <!-- card markup lives here and is cloned (faster and easier to maintain than building nodes in JS) -->
+  <template id="card-template">
+    <article>
+      <img width="460" height="215" alt="" loading="lazy" decoding="async">
+      <div class="tags"></div>
+      <div class="info">
+        <h2></h2>
+        <p class="price"><s></s><strong></strong></p>
+        <div class="actions">
+          <select>
+            <option value="">Não salvo</option>
+            <option value="want">Quero comprar</option>
+            <option value="owned">Já tenho</option>
+          </select>
+          <a target="_blank" rel="noopener noreferrer">Abrir na loja</a>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script src="app.js" defer></script>
 </body>
 </html>

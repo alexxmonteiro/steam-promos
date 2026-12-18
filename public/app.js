@@ -1,10 +1,19 @@
+// ===== Config and state =====
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'steam-inventory';
-let games = [];
-let activeStore = ''; // '' = all stores, 'steam' or 'psn'
-let inventory = {};
+const CHUNK = 24; // cards rendered per step: the page stays light and the rest appears while scrolling
+const EAGER = 6;  // the first cards load their image with high priority (faster first paint)
+const collator = new Intl.Collator('pt-BR');
 
-// migrates inventories saved by the old Portuguese-named version
+let games = [];            // everything the server sent (the full dataset, filtered in memory)
+let onSale = new Set();    // ids of the games currently on sale
+let view = [];             // games matching the filters, already sorted
+let rendered = 0;          // how many of `view` are on screen
+let activeStore = '';      // '' = all stores, 'steam' or 'psn'
+let inventory = {};
+const cardGames = new WeakMap(); // card element -> game (lets one listener serve every card)
+
+// ===== Inventory (localStorage), with migration of the old Portuguese-named format =====
 const LEGACY_FIELDS = { titulo: 'title', desconto: 'discount', precoOriginal: 'originalPrice', precoFinal: 'finalPrice',
   textoOriginal: 'originalText', textoFinal: 'finalText', capa: 'cover', miniatura: 'thumbnail', situacao: 'status' };
 const LEGACY_STATES = { quero: 'want', tenho: 'owned' };
@@ -14,98 +23,142 @@ const migrate = (saved) => Object.fromEntries(Object.entries(saved).map(([id, e]
 }]));
 try { inventory = migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('steam-inventario')) || {}); } catch {}
 
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
 function markGame(game, state) {
   if (state) inventory[game.id] = { state, game };
   else delete inventory[game.id];
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(inventory)); }
-  catch { $('status').textContent = 'Não foi possível salvar o inventário neste navegador.'; }
-  renderGames();
+  catch { setStatus('Não foi possível salvar o inventário neste navegador.'); }
+  if ($('list').value) renderGames(); // only the inventory view has to drop a game; elsewhere the select already shows it
 }
 
-function tags(game, onSale) {
-  const tag = (text, extra = '') => el('span', { className: `tag ${extra}`, textContent: text });
-  return [
-    ...(onSale ? [el('span', { className: 'badge', textContent: `-${game.discount}%` })] : []),
-    tag(game.store === 'psn' ? 'PSN' : 'Steam'),
-    ...(game.platforms || []).map((p) => tag(p)),
-    ...(game.status ? [tag(game.status === 'new' ? 'Nova' : 'Queda de preço', 'solid')] : []),
-  ];
+// ===== Sorting: every order has tie-breakers, so the list never "jumps" between equal items =====
+const byTitle = (a, b) => collator.compare(a.title, b.title);
+const sorters = {
+  discount: (a, b) => b.discount - a.discount || a.finalPrice - b.finalPrice || byTitle(a, b),
+  lowest: (a, b) => a.finalPrice - b.finalPrice || b.discount - a.discount || byTitle(a, b),
+  highest: (a, b) => b.finalPrice - a.finalPrice || b.discount - a.discount || byTitle(a, b),
+  name: byTitle,
+};
+
+// ===== Cards =====
+const cardTemplate = $('card-template').content.firstElementChild;
+
+function addTags(container, game, isOnSale) {
+  const add = (text, className) => { const span = document.createElement('span'); span.className = className; span.textContent = text; container.append(span); };
+  if (isOnSale) add(`-${game.discount}%`, 'badge');
+  add(game.store === 'psn' ? 'PSN' : 'Steam', 'tag');
+  for (const platform of game.platforms || []) add(platform, 'tag');
+  if (game.status) add(game.status === 'new' ? 'Nova' : 'Queda de preço', 'tag solid');
 }
 
-function createCard(game, onSale) {
-  const img = el('img', { src: game.cover, alt: '', loading: 'lazy' });
-  img.onerror = () => { img.onerror = null; if (game.thumbnail) img.src = game.thumbnail; };
+function createCard(game, isOnSale, eager) {
+  const card = cardTemplate.cloneNode(true);
+  cardGames.set(card, game);
 
-  const choice = el('select', { ariaLabel: `Inventário: ${game.title}` },
-    new Option('Não salvo', ''), new Option('Quero comprar', 'want'), new Option('Já tenho', 'owned'));
-  choice.value = inventory[game.id]?.state || '';
-  choice.onchange = () => markGame(game, choice.value);
+  const img = card.querySelector('img');
+  if (eager) { img.setAttribute('loading', 'eager'); img.setAttribute('fetchpriority', 'high'); }
+  img.src = game.cover || game.thumbnail || '';
 
-  const price = onSale
-    ? el('p', { className: 'price' }, el('s', { textContent: game.originalText }), el('strong', { textContent: game.finalText }))
-    : el('p', { className: 'price', textContent: 'Fora da lista de promoções atual' });
-  const link = el('a', { href: game.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Abrir na loja' });
+  card.querySelector('h2').textContent = game.title;
+  card.querySelector('h2').title = game.title;
+  addTags(card.querySelector('.tags'), game, isOnSale);
 
-  return el('article', {}, img,
-    el('div', { className: 'tags' }, ...tags(game, onSale)),
-    el('div', { className: 'info' }, el('h2', { textContent: game.title }), price,
-      el('div', { className: 'actions' }, choice, link)));
+  const price = card.querySelector('.price');
+  if (isOnSale) {
+    price.querySelector('s').textContent = game.originalText;
+    price.querySelector('strong').textContent = game.finalText;
+  } else price.textContent = 'Fora da lista de promoções atual';
+
+  const select = card.querySelector('select');
+  select.value = inventory[game.id]?.state || '';
+  select.setAttribute('aria-label', `Inventário: ${game.title}`);
+  card.querySelector('a').href = game.url; // direct link to the store page of this game
+  return card;
+}
+
+// ===== Rendering: filter everything in memory, draw only a window of it =====
+const sentinel = $('sentinel');
+const observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) renderChunk(); }, { rootMargin: '800px' });
+
+function renderChunk() {
+  const fragment = document.createDocumentFragment();
+  const end = Math.min(rendered + CHUNK, view.length);
+  for (; rendered < end; rendered++) fragment.append(createCard(view[rendered], onSale.has(view[rendered].id), rendered < EAGER));
+  $('games').append(fragment);
+  observer.unobserve(sentinel);
+  if (rendered < view.length) observer.observe(sentinel); // observing again re-checks: fills tall screens at once
 }
 
 function renderGames() {
   const term = $('search').value.trim().toLowerCase();
   const minDiscount = Number($('minDiscount').value) || 0;
   const list = $('list').value;
-  const current = new Map(games.map((g) => [g.id, g]));
   const base = list
-    ? Object.values(inventory).filter((i) => i.state === list).map((i) => current.get(i.game.id) || i.game)
+    ? Object.values(inventory).filter((i) => i.state === list).map((i) => games.find((g) => g.id === i.game.id) || i.game)
     : games;
-  const sorters = {
-    discount: (a, b) => b.discount - a.discount,
-    lowest: (a, b) => a.finalPrice - b.finalPrice,
-    highest: (a, b) => b.finalPrice - a.finalPrice,
-    name: (a, b) => a.title.localeCompare(b.title, 'pt-BR'),
-  };
-  const visible = base
-    .filter((g) => g.title.toLowerCase().includes(term) && (!activeStore || (g.store || 'steam') === activeStore) && (list || g.discount >= minDiscount))
+  view = base
+    .filter((g) => (g.key ?? g.title.toLowerCase()).includes(term) && (!activeStore || (g.store || 'steam') === activeStore) && (list || g.discount >= minDiscount))
     .sort(sorters[$('sort').value]);
 
-  $('games').replaceChildren(...(visible.length
-    ? visible.map((g) => createCard(g, current.has(g.id)))
-    : [el('p', { textContent: list ? 'Nada salvo aqui. Marque jogos nas promoções.' : 'Nenhum jogo com esses filtros.' })]));
+  rendered = 0;
+  observer.unobserve(sentinel);
+  const grid = $('games');
+  grid.replaceChildren();
+  if (view.length) renderChunk();
+  else {
+    const message = document.createElement('p');
+    message.textContent = list ? 'Nada salvo aqui. Marque jogos nas promoções.' : 'Nenhum jogo com esses filtros.';
+    grid.append(message);
+  }
+  $('count').textContent = `· ${view.length} ${view.length === 1 ? 'jogo' : 'jogos'}`;
 }
+
+// ===== Data =====
+const setStatus = (text) => { $('statusText').textContent = text; };
 
 async function loadDeals(force = false) {
   $('refresh').disabled = true;
-  $('status').textContent = 'Buscando promoções…';
+  setStatus('Buscando promoções…');
   try {
-    const response = await fetch(`/api/deals${force ? '?refresh=1' : ''}`);
+    const response = await fetch(force ? '/api/deals?refresh=1' : '/api/deals');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     games = data.games;
+    for (const game of games) game.key = game.title.toLowerCase(); // computed once, not on every keystroke
+    onSale = new Set(games.map((g) => g.id));
     if (!force) $('minDiscount').value = data.minDiscount;
-    $('status').textContent = Object.entries(data.stores).map(([name, s]) => {
+    setStatus(Object.entries(data.stores).map(([name, s]) => {
       const label = name === 'psn' ? 'PSN' : 'Steam';
       const time = s.updatedAt && new Date(s.updatedAt).toLocaleString('pt-BR');
       if (s.source === 'ok') return `${label}: atualizado em ${time}.`;
       if (s.source === 'cache') return `${label}: falhou (${s.error}); dados de ${time}.`;
       return `${label}: sem dados (${s.error})${name === 'steam' ? '. Mostrando exemplos fictícios' : ''}.`;
-    }).join(' ');
+    }).join(' '));
     renderGames();
   } catch (error) {
-    $('status').textContent = `Não foi possível falar com o servidor (${error.message}). Tente novamente.`;
+    setStatus(`Não foi possível falar com o servidor (${error.message}). Tente novamente.`);
   } finally {
     $('refresh').disabled = false;
   }
 }
 
-for (const id of ['search', 'sort', 'minDiscount', 'list']) $(id).addEventListener('input', renderGames);
+// ===== Events (one listener per kind, shared by all cards) =====
+const grid = $('games');
+grid.addEventListener('change', (event) => {
+  const select = event.target.closest('select');
+  const game = select && cardGames.get(select.closest('article'));
+  if (game) markGame(game, select.value);
+});
+grid.addEventListener('error', (event) => { // image failed: fall back to the thumbnail, once
+  const img = event.target;
+  const game = img.tagName === 'IMG' && cardGames.get(img.closest('article'));
+  if (game?.thumbnail && img.src !== game.thumbnail) img.src = game.thumbnail;
+}, true);
+
+let searchTimer;
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderGames, 120); });
+for (const id of ['sort', 'minDiscount', 'list']) $(id).addEventListener('input', renderGames);
+
 const tabs = document.querySelectorAll('.tab');
 for (const tab of tabs) {
   tab.onclick = () => {

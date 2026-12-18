@@ -49,3 +49,8 @@ a { color:var(--black); font-size:.875rem; font-weight:700; text-transform:upper
   #sort, #list, #refresh { width:100%; }
   nav label { margin-left:0; }
 }
+
+/* uniform cards: 2-line titles and a fixed image ratio keep every row aligned and avoid layout shifts */
+.info h2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.8em; }
+#count { color:var(--gray); }
+#sentinel { height:1px; }

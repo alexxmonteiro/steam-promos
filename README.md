@@ -14,7 +14,7 @@ A Node.js web scraper that collects discounted games from **Steam** and the **Pl
 - Deals from Steam (HTML search results) and PSN (GraphQL API)
 - Cover, discount, original and sale price, platform (PC, PS4, PS5) and store link
 - Search by name, sort by discount, price or name, minimum discount filter
-- Store filter: all stores, Steam or PSN
+- Store tabs: all stores, Steam or PSN
 - Personal inventory (wishlist and owned games), saved in your browser
 - Price history per store, with "new deal" and "price drop" badges
 - Optional Discord alerts for new deals and price drops
@@ -79,7 +79,7 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 │   ├── psn.js           # PSN GraphQL collector
 │   ├── history.js       # price history, change detection and alerts
 │   └── fallback.js      # Steam sample data
-├── public/              # index.html, style.css, app.js, img/ (store icons)
+├── public/              # index.html, style.css, app.js, img/ (store icons and favicon)
 └── .github/workflows/refresh.yml
 ```
 
@@ -95,3 +95,12 @@ For scheduled refreshes, create the repository secrets `SITE_URL` and `CRON_TOKE
 - PSN may block requests from datacenter IPs. The status line under the filters shows the reason when a store fails.
 - Price history is stored in local JSON files. Free hosting plans usually have a temporary disk, so history can reset after a restart or deploy.
 - This project is not affiliated with Valve, Steam or Sony.
+
+## Performance
+
+- The API answer is built and gzip-compressed once per collection, carries an `ETag` (the browser gets a tiny `304` when nothing changed) and only includes the fields the page uses.
+- The last collection is saved to `data/snapshot-*.json` and loaded on startup, and a collection starts right when the server boots, so the first visit does not wait for the stores.
+- Steam pages are fetched two at a time; the PSN keeps its pauses to avoid blocks.
+- The page renders 24 cards at a time and draws more while you scroll; search, sort and filters still run over every game in memory.
+- Card markup is a `<template>` cloned per game, one listener serves all cards, and the first images load with high priority.
+- Images and icons are cached for a week; HTML, CSS and JS are revalidated so updates show up immediately.

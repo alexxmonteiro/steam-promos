@@ -59,19 +59,20 @@ export function extractGames(html) {
 }
 
 export async function collectSteamDeals() {
-  const pages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 10, 1), 40);
+  const maxPages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 10, 1), 40);
   const games = new Map();
-  let total = Infinity; // total_count reported by Steam, so we stop at the last page
-  for (let p = 0; p < pages && p * 50 < total; p++) {
-    try {
-      if (p) await sleep(1000);
-      const page = await fetchPage(p * 50);
-      total = page.total;
-      for (const game of extractGames(page.html)) games.set(game.id, game);
-    } catch (error) {
-      if (!games.size) throw error;
-      break; // keep what was already collected
-    }
+  const add = (page) => { for (const game of extractGames(page.html)) games.set(game.id, game); };
+
+  const first = await fetchPage(0); // a failure here means there is nothing to show: let it throw
+  add(first);
+  const lastPage = Math.min(maxPages, Math.ceil(first.total / 50)); // total is Infinity when Steam omits it
+
+  // two pages in parallel (about half the time), with a pause between pairs to stay polite
+  for (let p = 1; p < lastPage; p += 2) {
+    await sleep(700);
+    const results = await Promise.allSettled([p, p + 1].filter((n) => n < lastPage).map((n) => fetchPage(n * 50)));
+    for (const result of results) if (result.status === 'fulfilled') add(result.value);
+    if (results.some((r) => r.status === 'rejected')) break; // keep what was collected
   }
   if (!games.size) throw new Error('Nenhum jogo extraído: a estrutura da página pode ter mudado');
   return [...games.values()];
