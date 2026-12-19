@@ -41,7 +41,7 @@ a { color:var(--black); font-size:.875rem; font-weight:700; text-transform:upper
 .icon { display:block; width:1.15em; height:1.15em; background:currentColor; -webkit-mask:var(--icon) center / contain no-repeat; mask:var(--icon) center / contain no-repeat; }
 .icon-steam { --icon:url(img/steam.svg); }
 .icon-playstation { --icon:url(img/playstation.svg); }
-.tags { display:flex; flex-wrap:wrap; gap:6px; margin:10px 10px 0; }
+.tags { display:flex; flex-wrap:nowrap; gap:6px; margin:10px 10px 0; overflow:hidden; }
 .tag { padding:2px 8px; border:1px solid var(--black); border-radius:5px; font-size:.75rem; font-weight:700; text-transform:uppercase; }
 .tag.solid { background:var(--black); color:var(--white); }
 @media (max-width:800px) {
@@ -71,3 +71,11 @@ a { color:var(--black); font-size:.875rem; font-weight:700; text-transform:upper
 @media (max-width:560px) { .carousel { --per-view:1.25; } }
 @media (hover:none), (max-width:800px) { .arrow { display:none; } } /* touch: just swipe */
 @media (prefers-reduced-motion:reduce) { .track { scroll-behavior:auto; } }
+
+/* Same card height everywhere: in a carousel every card stretches to the tallest one, so a long title or a
+   wrapped tag row would change ALL cards when "Ver mais" brings new games. Titles always take 2 lines and the
+   tags stay on one line (only the "Nova"/"Queda de preço" tag shrinks if there is no room). */
+.info h2 {display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.8em;}
+.tags > * { flex:none; white-space:nowrap; }
+.tags > .solid { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+@media (max-width:560px) { .tags { gap:4px; } .tag { padding:2px 6px; font-size:.7rem; } }

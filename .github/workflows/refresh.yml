@@ -8,7 +8,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Acordar o site e forçar a coleta
-        run: >
-          curl --fail --silent --show-error --retry 4 --retry-delay 30 --retry-all-errors
-          --max-time 240 -X POST -H "Authorization: Bearer ${{ secrets.CRON_TOKEN }}"
-          "${{ secrets.SITE_URL }}/api/refresh"
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_TOKEN" ]; then
+            echo "::error::Os secrets SITE_URL e/ou CRON_TOKEN estão vazios. Crie-os em Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
+          fi
+          code=$(curl --silent --show-error --retry 4 --retry-delay 30 --retry-all-errors --max-time 240 \
+            -o /tmp/response.txt -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $CRON_TOKEN" "${SITE_URL%/}/api/refresh")
+          echo "HTTP $code"
+          cat /tmp/response.txt; echo
+          [ "$code" = "200" ]
