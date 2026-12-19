@@ -1,4 +1,5 @@
 import { parsePrice } from './scraper.js';
+import { psnCategories } from './categories.js';
 
 const GQL_URL = 'https://web.np.playstation.com/api/graphql/v1/op';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -65,7 +66,7 @@ function normalize(p) {
   if (!originalPrice || finalPrice === null || finalPrice >= originalPrice) return null; // only items on sale
   const image = (p.media || []).find((m) => m.role === 'MASTER')?.url || p.media?.[0]?.url || '';
   return {
-    id: `psn-${p.id}`, title: p.name,
+    id: `psn-${p.id}`, title: p.name, categories: psnCategories(p.name),
     discount: Math.round((1 - finalPrice / originalPrice) * 100),
     originalPrice, finalPrice,
     originalText: p.price.basePrice, finalText: p.price.discountedPrice,

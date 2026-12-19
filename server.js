@@ -58,8 +58,8 @@ async function refreshStore(store, force) {
 const refreshAll = (force) => Promise.all(Object.keys(collectors).map((store) => refreshStore(store, force)));
 
 // ---- API payload: only the fields the page uses, compressed once ----
-const slim = ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url }) =>
-  ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url });
+const slim = ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url, categories }) =>
+  ({ id, title, discount, finalPrice, originalText, finalText, cover, thumbnail, platforms, store, status, url, categories });
 
 function buildPayload() {
   const stores = {};

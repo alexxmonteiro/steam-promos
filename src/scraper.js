@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { steamCategories } from './categories.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,8 +50,10 @@ export function extractGames(html) {
     if (!id || id.includes(',') || !title || finalPrice === null || !originalPrice) return [];
     const discount = Number(row.find('.discount_pct').text().replace(/\D/g, '')) ||
       Math.round((1 - finalPrice / originalPrice) * 100);
+    let tagIds = [];
+    try { tagIds = JSON.parse(row.attr('data-ds-tagids') || '[]'); } catch {}
     return [{
-      id, title, discount, originalPrice, finalPrice, originalText, finalText,
+      id, title, categories: steamCategories(tagIds), discount, originalPrice, finalPrice, originalText, finalText,
       cover: `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/header.jpg`,
       thumbnail: row.find('img').attr('src') || '',
       url: `https://store.steampowered.com/app/${id}/`,

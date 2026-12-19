@@ -1,14 +1,11 @@
 // ===== Config and state =====
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'steam-inventory';
-const CHUNK = 24; // cards rendered per step: the page stays light and the rest appears while scrolling
 const EAGER = 6;  // the first cards load their image with high priority (faster first paint)
 const collator = new Intl.Collator('pt-BR');
 
 let games = [];            // everything the server sent (the full dataset, filtered in memory)
 let onSale = new Set();    // ids of the games currently on sale
-let view = [];             // games matching the filters, already sorted
-let rendered = 0;          // how many of `view` are on screen
 let activeStore = '';      // '' = all stores, 'steam' or 'psn'
 let inventory = {};
 const cardGames = new WeakMap(); // card element -> game (lets one listener serve every card)
@@ -76,39 +73,102 @@ function createCard(game, isOnSale, eager) {
   return card;
 }
 
-// ===== Rendering: filter everything in memory, draw only a window of it =====
-const sentinel = $('sentinel');
-const observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) renderChunk(); }, { rootMargin: '800px' });
+// ===== Categories: one carousel per category, in this order =====
+const GROUPS = [
+  { store: 'steam', categories: ['Todos da Steam', 'Ação e Aventura', 'RPG e Mundo Aberto', 'Indie e Estratégia'] },
+  { store: 'psn', categories: ['Todos da PSN', 'Exclusivos e Narrativa', 'Ação e Combate', 'Multiplayer e Cooperativo'] },
+];
 
-function renderChunk() {
-  const fragment = document.createDocumentFragment();
-  const end = Math.min(rendered + CHUNK, view.length);
-  for (; rendered < end; rendered++) fragment.append(createCard(view[rendered], onSale.has(view[rendered].id), rendered < EAGER));
-  $('games').append(fragment);
-  observer.unobserve(sentinel);
-  if (rendered < view.length) observer.observe(sentinel); // observing again re-checks: fills tall screens at once
+// `games` is already filtered and sorted, so every category keeps that order. The first name of each
+// group is the generic one (everything from the store); the others use `game.categories`, which the
+// server fills from the store tags (Steam) or title rules (PSN). Empty categories are hidden.
+function buildSections(games) {
+  const sections = [];
+  for (const { store, categories: [all, ...specific] } of GROUPS) {
+    if (activeStore && activeStore !== store) continue;
+    const ofStore = games.filter((g) => (g.store || 'steam') === store);
+    sections.push({ name: all, games: ofStore });
+    for (const name of specific) sections.push({ name, games: ofStore.filter((g) => g.categories?.includes(name)) });
+  }
+  return sections.filter((s) => s.games.length);
 }
 
+// ===== Carousel =====
+const PREVIEW = 10; // games shown before "Ver mais"
+const BATCH = 40;   // cards added per animation frame when a category is expanded (keeps the page smooth)
+const sectionTemplate = $('section-template').content.firstElementChild;
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+let renderId = 0; // changes on every render: an expansion that is still running for an old render stops
+
+function createSection({ name, games: list }, eagerImages) {
+  const section = sectionTemplate.cloneNode(true);
+  section.querySelector('.name').textContent = name;
+  section.querySelector('.total').textContent = `(${list.length})`;
+  const track = section.querySelector('.track');
+  const [prev, next] = section.querySelectorAll('.arrow');
+  prev.setAttribute('aria-label', `Anterior: ${name}`);
+  next.setAttribute('aria-label', `Próximo: ${name}`);
+
+  // arrows (desktop): smooth scroll, dimmed and disabled at the ends. On touch screens they are hidden by CSS.
+  const sync = () => {
+    prev.disabled = track.scrollLeft <= 2;
+    next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
+  };
+  prev.onclick = () => track.scrollBy({ left: -track.clientWidth * 0.9, behavior: 'smooth' });
+  next.onclick = () => track.scrollBy({ left: track.clientWidth * 0.9, behavior: 'smooth' });
+  track.addEventListener('scroll', sync, { passive: true });
+  if ('ResizeObserver' in window) new ResizeObserver(sync).observe(track);
+
+  let more = null;
+  const append = (items, offset) => {
+    const fragment = document.createDocumentFragment();
+    items.forEach((game, i) => fragment.append(createCard(game, onSale.has(game.id), eagerImages && offset + i < 5)));
+    track.insertBefore(fragment, more); // before the "Ver mais" card (or at the end once it is gone)
+  };
+
+  append(list.slice(0, PREVIEW), 0);
+  if (list.length > PREVIEW) {
+    more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'more';
+    more.textContent = `Ver mais (${list.length - PREVIEW})`;
+    more.onclick = async () => { // the rest of the category joins the same carousel
+      const myRender = renderId;
+      more.disabled = true;
+      for (let i = PREVIEW; i < list.length && myRender === renderId; i += BATCH) {
+        append(list.slice(i, i + BATCH), i);
+        if (i === PREVIEW) track.scrollTo({ left: track.children[PREVIEW].offsetLeft, behavior: 'smooth' });
+        await nextFrame();
+      }
+      more.remove();
+      sync();
+    };
+    track.append(more);
+  }
+  requestAnimationFrame(sync);
+  return section;
+}
+
+// ===== Rendering: filter everything in memory, then one carousel per category =====
 function renderGames() {
+  renderId++;
   const term = $('search').value.trim().toLowerCase();
   const minDiscount = Number($('minDiscount').value) || 0;
   const list = $('list').value;
   const base = list
     ? Object.values(inventory).filter((i) => i.state === list).map((i) => games.find((g) => g.id === i.game.id) || i.game)
     : games;
-  view = base
+  const view = base
     .filter((g) => (g.key ?? g.title.toLowerCase()).includes(term) && (!activeStore || (g.store || 'steam') === activeStore) && (list || g.discount >= minDiscount))
     .sort(sorters[$('sort').value]);
 
-  rendered = 0;
-  observer.unobserve(sentinel);
+  const sections = list ? (view.length ? [{ name: $('list').selectedOptions[0].textContent, games: view }] : []) : buildSections(view);
   const grid = $('games');
-  grid.replaceChildren();
-  if (view.length) renderChunk();
+  if (sections.length) grid.replaceChildren(...sections.map((section, i) => createSection(section, i === 0)));
   else {
     const message = document.createElement('p');
     message.textContent = list ? 'Nada salvo aqui. Marque jogos nas promoções.' : 'Nenhum jogo com esses filtros.';
-    grid.append(message);
+    grid.replaceChildren(message);
   }
   $('count').textContent = `· ${view.length} ${view.length === 1 ? 'jogo' : 'jogos'}`;
 }
