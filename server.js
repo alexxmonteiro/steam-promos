@@ -92,11 +92,12 @@ app.post('/api/refresh', async (req, res) => {
   res.json({ ok: true, stores: Object.fromEntries(Object.entries(state).map(([s, v]) => [s, v.error ?? 'ok'])) });
 });
 
-// images and icons rarely change: one week in cache; html/css/js are revalidated (ETag) so updates show up at once
+// store images rarely change: one week in cache. Icons, html, css and js are revalidated (ETag) so updates show up at once
 app.use(express.static(PUBLIC_DIR, {
-  setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/]img[\\/]/.test(file) ? 'public, max-age=604800' : 'no-cache'),
+  setHeaders: (res, file) => res.setHeader('Cache-Control',
+    /[\\/]img[\\/]/.test(file) && !/(favicon|apple-touch-icon|steam_promos_logo)/.test(file) ? 'public, max-age=604800' : 'no-cache'),
 }));
-app.get('/favicon.ico', (req, res) => res.sendFile(`${PUBLIC_DIR}img/steam-promos.ico`, { maxAge: '7d' }));
+app.get('/favicon.ico', (req, res) => res.sendFile(`${PUBLIC_DIR}img/favicon.ico`, { cacheControl: false, headers: { 'Cache-Control': 'no-cache' } }));
 
 await loadSnapshots();
 app.listen(PORT, () => console.log(`Abra http://localhost:${PORT}`));
