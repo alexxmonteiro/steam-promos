@@ -62,7 +62,7 @@ export function extractGames(html) {
 }
 
 export async function collectSteamDeals() {
-  const maxPages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 10, 1), 40);
+  const maxPages = Math.min(Math.max(Number(process.env.MAX_PAGES) || 100, 1), 200);
   const games = new Map();
   const add = (page) => { for (const game of extractGames(page.html)) games.set(game.id, game); };
 

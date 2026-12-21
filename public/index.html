@@ -16,64 +16,78 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>
-      <button class="tab" data-store="" aria-pressed="true">Canal geral</button>
-      <span class="sep" aria-hidden="true"></span>
-      <button class="tab" data-store="steam" aria-pressed="false" aria-label="Promoções Steam" title="Promoções Steam"><span class="icon icon-steam" aria-hidden="true"></span></button>
-      <span class="sep" aria-hidden="true"></span>
-      <button class="tab" data-store="psn" aria-pressed="false" aria-label="Promoções PSN" title="Promoções PSN"><span class="icon icon-playstation" aria-hidden="true"></span></button>
-    </h1>
-  </header>
-  <nav>
-    <input id="search" type="search" placeholder="Buscar por nome" aria-label="Buscar por nome">
-    <select id="sort" aria-label="Ordenar">
-      <option value="discount">Maior desconto</option>
-      <option value="lowest">Menor preço</option>
-      <option value="highest">Maior preço</option>
-      <option value="name">Nome</option>
-    </select>
-    <label>Desconto mínimo (%) <input id="minDiscount" type="number" min="0" max="100" step="5" value="0"></label>
-    <select id="list" aria-label="Lista">
-      <option value="">Todas as promoções</option>
-      <option value="want">Inventário: quero comprar</option>
-      <option value="owned">Inventário: já tenho</option>
-    </select>
-    <button id="refresh">Buscar novamente</button>
-  </nav>
-  <p id="status" role="status"><span id="statusText">Buscando promoções…</span> <span id="count"></span></p>
-  <main id="games"></main>
+  <div id="app">
+    <header>
+      <h1>
+        <button class="tab" data-store="" aria-pressed="true">Canal geral</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="tab" data-store="steam" aria-pressed="false" aria-label="Promoções Steam" title="Promoções Steam"><span class="icon icon-steam" aria-hidden="true"></span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="tab" data-store="psn" aria-pressed="false" aria-label="Promoções PSN" title="Promoções PSN"><span class="icon icon-playstation" aria-hidden="true"></span></button>
+      </h1>
+    </header>
+    <nav>
+      <input id="search" type="search" placeholder="Buscar por nome, gênero ou plataforma" aria-label="Buscar por nome, gênero ou plataforma">
+      <select id="sort" aria-label="Ordenar">
+        <option value="discount">Maior desconto</option>
+        <option value="lowest">Menor preço</option>
+        <option value="highest">Maior preço</option>
+        <option value="name">Nome</option>
+      </select>
+      <select id="genre" aria-label="Filtrar por gênero">
+        <option value="">Todos os gêneros</option>
+      </select>
+      <label>Desconto mínimo (%) <input id="minDiscount" type="number" min="0" max="100" step="5" value="0"></label>
+      <select id="list" aria-label="Lista">
+        <option value="">Todas as promoções</option>
+        <option value="want">Inventário: quero comprar</option>
+        <option value="owned">Inventário: já tenho</option>
+      </select>
+      <button id="refresh">Buscar novamente</button>
+    </nav>
+    <p id="status" role="status"><span id="statusText">Buscando promoções…</span> <span id="count"></span></p>
 
-  <!-- one carousel per category -->
-  <template id="section-template">
-    <section class="category">
-      <h2 class="cat-title"><span class="name"></span><span class="total"></span></h2>
-      <div class="carousel">
-        <button class="arrow prev" type="button">‹</button>
-        <div class="track"></div>
-        <button class="arrow next" type="button">›</button>
-      </div>
-    </section>
-  </template>
+    <div class="pager" id="pagerTop" role="navigation" aria-label="Paginação" hidden>
+      <button type="button" data-prev>Anterior</button>
+      <span data-info aria-live="polite"></span>
+      <button type="button" data-next>Próxima</button>
+    </div>
+    <ul id="games" class="game-list"></ul>
+    <div class="pager" id="pagerBottom" role="navigation" aria-label="Paginação" hidden>
+      <button type="button" data-prev>Anterior</button>
+      <span data-info aria-live="polite"></span>
+      <button type="button" data-next>Próxima</button>
+    </div>
+  </div>
 
-  <!-- card markup lives here and is cloned (faster and easier to maintain than building nodes in JS) -->
-  <template id="card-template">
-    <article>
+  <!-- side panel with the details of the clicked game -->
+  <div id="backdrop" class="backdrop"></div>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
+    <div class="drawer-head">
+      <h2 id="drawerTitle"></h2>
+      <button id="drawerClose" type="button" aria-label="Fechar detalhes">×</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <!-- one list row per game: the markup lives here and is cloned for each game -->
+  <template id="row-template">
+    <li class="game-row">
       <img width="460" height="215" alt="" loading="lazy" decoding="async">
-      <div class="tags"></div>
-      <div class="info">
-        <h2></h2>
-        <p class="price"><s></s><strong></strong></p>
-        <div class="actions">
-          <select>
-            <option value="">Não salvo</option>
-            <option value="want">Quero comprar</option>
-            <option value="owned">Já tenho</option>
-          </select>
-          <a target="_blank" rel="noopener noreferrer">Abrir na loja</a>
-        </div>
+      <div class="game-main">
+        <h2 class="game-title"><button type="button" class="game-open"></button></h2>
+        <div class="game-meta"></div>
       </div>
-    </article>
+      <p class="game-price"></p>
+      <div class="game-actions">
+        <select>
+          <option value="">Não salvo</option>
+          <option value="want">Quero comprar</option>
+          <option value="owned">Já tenho</option>
+        </select>
+        <a target="_blank" rel="noopener noreferrer">Abrir na loja</a>
+      </div>
+    </li>
   </template>
 
   <script src="app.js" defer></script>

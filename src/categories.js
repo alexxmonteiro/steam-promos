@@ -1,5 +1,5 @@
-// Which carousel(s) each game belongs to. A game can belong to more than one specific category;
-// the generic "Todos da Steam" / "Todos da PSN" carousels are built by the page from the store itself.
+// Which genre(s) each game belongs to (the page turns them into the genre select). A game can have more than one;
+// games with none are listed under "Outros".
 
 // STEAM: store tag ids (data-ds-tagids of each search result) -> category.
 const STEAM_TAGS = {
@@ -9,7 +9,7 @@ const STEAM_TAGS = {
 };
 
 // PSN: the deals list has no genre data, so games are matched by title. These lists are a heuristic:
-// edit them freely (a game with no match still appears in "Todos da PSN").
+// edit them freely (a game with no match is listed under "Outros").
 const PSN_RULES = {
   'Exclusivos e Narrativa': /\b(god of war|horizon (zero dawn|forbidden west)|spider-man|the last of us|uncharted|ghost of (tsushima|y[oō]tei)|gran turismo|ratchet|returnal|demon'?s souls|astro bot|bloodborne|days gone|death stranding|until dawn|detroit: become human|heavy rain|beyond: two souls|life is strange|the walking dead|red dead|the witcher|cyberpunk|alan wake|control|the quarry|telltale|kena|stray|firewatch|edith finch)\b/i,
   'Ação e Combate': /\b(call of duty|battlefield|assassin'?s creed|mortal kombat|tekken|street fighter|dragon ball|naruto|devil may cry|resident evil|doom|wolfenstein|far cry|batman|sniper|ninja gaiden|nioh|elden ring|dark souls|sekiro|monster hunter|bayonetta|metal gear|hitman|dying light|dead island|saints row|borderlands|grand theft auto|mad max|shadow of (mordor|war)|lego|warriors|samurai|fighter|fighting)\b/i,

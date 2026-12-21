@@ -1,14 +1,31 @@
 // ===== Config and state =====
 const $ = (id) => document.getElementById(id);
 const STORAGE_KEY = 'steam-inventory';
-const EAGER = 6;  // the first cards load their image with high priority (faster first paint)
+const PAGE_SIZE = 80; // games per page
+const EAGER = 6;      // the first rows load their image with high priority
 const collator = new Intl.Collator('pt-BR');
 
-let games = [];            // everything the server sent (the full dataset, filtered in memory)
-let onSale = new Set();    // ids of the games currently on sale
-let activeStore = '';      // '' = all stores, 'steam' or 'psn'
+let games = [];         // every game the server sent: search, filters and sorting always run over ALL of them
+let onSale = new Set(); // ids of the games currently on sale
+let view = [];          // games that match the filters, already sorted
+let page = 1;           // current page of `view`
+let activeStore = '';   // '' = all stores, 'steam' or 'psn'
 let inventory = {};
-const cardGames = new WeakMap(); // card element -> game (lets one listener serve every card)
+const gameOfRow = new WeakMap(); // row element -> game (one listener serves every row)
+
+// ===== Small helpers =====
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+const setStatus = (text) => { $('statusText').textContent = text; };
+
+// lowercase and without accents, so "acao" finds "Ação"
+const fold = (text) => String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// what the search looks at: title, genres, store and platforms (computed once per game)
+const keyOf = (game) => (game.key ??= fold([game.title, (game.categories || []).join(' '),
+  game.store === 'psn' ? 'psn playstation' : 'steam', (game.platforms || []).join(' ')].join(' ')));
 
 // ===== Inventory (localStorage), with migration of the old Portuguese-named format =====
 const LEGACY_FIELDS = { titulo: 'title', desconto: 'discount', precoOriginal: 'originalPrice', precoFinal: 'finalPrice',
@@ -25,7 +42,10 @@ function markGame(game, state) {
   else delete inventory[game.id];
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(inventory)); }
   catch { setStatus('Não foi possível salvar o inventário neste navegador.'); }
-  if ($('list').value) renderGames(); // only the inventory view has to drop a game; elsewhere the select already shows it
+  for (const row of $('games').children) { // keep the select of the visible row in sync (it may have been changed in the panel)
+    if (gameOfRow.get(row)?.id === game.id) row.querySelector('select').value = state;
+  }
+  if ($('list').value) renderGames({ keepPage: true }); // only the inventory view has to drop a game
 }
 
 // ===== Sorting: every order has tie-breakers, so the list never "jumps" between equal items =====
@@ -37,144 +57,207 @@ const sorters = {
   name: byTitle,
 };
 
-// ===== Cards =====
-const cardTemplate = $('card-template').content.firstElementChild;
-
-function addTags(container, game, isOnSale) {
-  const add = (text, className) => { const span = document.createElement('span'); span.className = className; span.textContent = text; container.append(span); };
-  if (isOnSale) add(`-${game.discount}%`, 'badge');
-  add(game.store === 'psn' ? 'PSN' : 'Steam', 'tag');
-  for (const platform of game.platforms || []) add(platform, 'tag');
+// ===== Pieces shared by the list rows and the details panel =====
+function addTags(container, game) {
+  const add = (text, className = 'tag') => container.append(el('span', { className, textContent: text }));
+  add(game.store === 'psn' ? 'PSN' : 'Steam');
+  for (const platform of game.platforms || []) add(platform);
   if (game.status) add(game.status === 'new' ? 'Nova' : 'Queda de preço', 'tag solid');
 }
 
-function createCard(game, isOnSale, eager) {
-  const card = cardTemplate.cloneNode(true);
-  cardGames.set(card, game);
+function priceParts(game, isOnSale) {
+  if (!isOnSale) return [document.createTextNode('Fora da lista de promoções atual')];
+  return [el('span', { className: 'badge', textContent: `-${game.discount}%` }),
+    el('s', { textContent: game.originalText }), el('strong', { textContent: game.finalText })];
+}
 
-  const img = card.querySelector('img');
+function inventorySelect(game) {
+  const select = el('select', {}, new Option('Não salvo', ''), new Option('Quero comprar', 'want'), new Option('Já tenho', 'owned'));
+  select.value = inventory[game.id]?.state || '';
+  select.setAttribute('aria-label', `Inventário: ${game.title}`);
+  return select;
+}
+
+// ===== List rows =====
+const rowTemplate = $('row-template').content.firstElementChild;
+
+function createRow(game, isOnSale, eager) {
+  const row = rowTemplate.cloneNode(true);
+  gameOfRow.set(row, game);
+
+  const img = row.querySelector('img');
   if (eager) { img.setAttribute('loading', 'eager'); img.setAttribute('fetchpriority', 'high'); }
   img.src = game.cover || game.thumbnail || '';
 
-  card.querySelector('h2').textContent = game.title;
-  card.querySelector('h2').title = game.title;
-  addTags(card.querySelector('.tags'), game, isOnSale);
+  const open = row.querySelector('.game-open');
+  open.textContent = game.title;
+  open.title = game.title;
+  open.setAttribute('aria-label', `Ver detalhes: ${game.title}`);
 
-  const price = card.querySelector('.price');
-  if (isOnSale) {
-    price.querySelector('s').textContent = game.originalText;
-    price.querySelector('strong').textContent = game.finalText;
-  } else price.textContent = 'Fora da lista de promoções atual';
+  const meta = row.querySelector('.game-meta');
+  addTags(meta, game);
+  if (game.categories?.length) meta.append(el('span', { className: 'genres', textContent: game.categories.join(' · ') }));
 
-  const select = card.querySelector('select');
-  select.value = inventory[game.id]?.state || '';
-  select.setAttribute('aria-label', `Inventário: ${game.title}`);
-  card.querySelector('a').href = game.url; // direct link to the store page of this game
-  return card;
+  row.querySelector('.game-price').append(...priceParts(game, isOnSale));
+  row.querySelector('select').value = inventory[game.id]?.state || '';
+  row.querySelector('select').setAttribute('aria-label', `Inventário: ${game.title}`);
+  row.querySelector('a').href = game.url; // direct link to the store page of this game
+  return row;
 }
 
-// ===== Categories: one carousel per category, in this order =====
-const GROUPS = [
-  { store: 'steam', categories: ['Todos da Steam', 'Ação e Aventura', 'RPG e Mundo Aberto', 'Indie e Estratégia'] },
-  { store: 'psn', categories: ['Todos da PSN', 'Exclusivos e Narrativa', 'Ação e Combate', 'Multiplayer e Cooperativo'] },
-];
-
-// `games` is already filtered and sorted, so every category keeps that order. The first name of each
-// group is the generic one (everything from the store); the others use `game.categories`, which the
-// server fills from the store tags (Steam) or title rules (PSN). Empty categories are hidden.
-function buildSections(games) {
-  const sections = [];
-  for (const { store, categories: [all, ...specific] } of GROUPS) {
-    if (activeStore && activeStore !== store) continue;
-    const ofStore = games.filter((g) => (g.store || 'steam') === store);
-    sections.push({ name: all, games: ofStore });
-    for (const name of specific) sections.push({ name, games: ofStore.filter((g) => g.categories?.includes(name)) });
-  }
-  return sections.filter((s) => s.games.length);
-}
-
-// ===== Carousel =====
-const PREVIEW = 10; // games shown before "Ver mais"
-const BATCH = 40;   // cards added per animation frame when a category is expanded (keeps the page smooth)
-const sectionTemplate = $('section-template').content.firstElementChild;
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-let renderId = 0; // changes on every render: an expansion that is still running for an old render stops
-
-function createSection({ name, games: list }, eagerImages) {
-  const section = sectionTemplate.cloneNode(true);
-  section.querySelector('.name').textContent = name;
-  section.querySelector('.total').textContent = `(${list.length})`;
-  const track = section.querySelector('.track');
-  const [prev, next] = section.querySelectorAll('.arrow');
-  prev.setAttribute('aria-label', `Anterior: ${name}`);
-  next.setAttribute('aria-label', `Próximo: ${name}`);
-
-  // arrows (desktop): smooth scroll, dimmed and disabled at the ends. On touch screens they are hidden by CSS.
-  const sync = () => {
-    prev.disabled = track.scrollLeft <= 2;
-    next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
-  };
-  prev.onclick = () => track.scrollBy({ left: -track.clientWidth * 0.9, behavior: 'smooth' });
-  next.onclick = () => track.scrollBy({ left: track.clientWidth * 0.9, behavior: 'smooth' });
-  track.addEventListener('scroll', sync, { passive: true });
-  if ('ResizeObserver' in window) new ResizeObserver(sync).observe(track);
-
-  let more = null;
-  const append = (items, offset) => {
-    const fragment = document.createDocumentFragment();
-    items.forEach((game, i) => fragment.append(createCard(game, onSale.has(game.id), eagerImages && offset + i < 5)));
-    track.insertBefore(fragment, more); // before the "Ver mais" card (or at the end once it is gone)
-  };
-
-  append(list.slice(0, PREVIEW), 0);
-  if (list.length > PREVIEW) {
-    more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'more';
-    more.textContent = `Ver mais (${list.length - PREVIEW})`;
-    more.onclick = async () => { // the rest of the category joins the same carousel
-      const myRender = renderId;
-      more.disabled = true;
-      for (let i = PREVIEW; i < list.length && myRender === renderId; i += BATCH) {
-        append(list.slice(i, i + BATCH), i);
-        if (i === PREVIEW) track.scrollTo({ left: track.children[PREVIEW].offsetLeft, behavior: 'smooth' });
-        await nextFrame();
-      }
-      more.remove();
-      sync();
-    };
-    track.append(more);
-  }
-  requestAnimationFrame(sync);
-  return section;
-}
-
-// ===== Rendering: filter everything in memory, then one carousel per category =====
-function renderGames() {
-  renderId++;
-  const term = $('search').value.trim().toLowerCase();
+// ===== Filtering + pagination: filter everything in memory, draw one page of it =====
+function renderGames({ keepPage = false } = {}) {
+  const terms = fold($('search').value).split(/\s+/).filter(Boolean); // every word must match
   const minDiscount = Number($('minDiscount').value) || 0;
+  const genre = $('genre').value;
   const list = $('list').value;
   const base = list
     ? Object.values(inventory).filter((i) => i.state === list).map((i) => games.find((g) => g.id === i.game.id) || i.game)
     : games;
-  const view = base
-    .filter((g) => (g.key ?? g.title.toLowerCase()).includes(term) && (!activeStore || (g.store || 'steam') === activeStore) && (list || g.discount >= minDiscount))
+
+  const inGenre = (g) => !genre || (genre === 'Outros' ? !g.categories?.length : g.categories?.includes(genre));
+  view = base
+    .filter((g) => (!activeStore || (g.store || 'steam') === activeStore) && inGenre(g)
+      && (list || g.discount >= minDiscount) && terms.every((t) => keyOf(g).includes(t)))
     .sort(sorters[$('sort').value]);
 
-  const sections = list ? (view.length ? [{ name: $('list').selectedOptions[0].textContent, games: view }] : []) : buildSections(view);
-  const grid = $('games');
-  if (sections.length) grid.replaceChildren(...sections.map((section, i) => createSection(section, i === 0)));
-  else {
-    const message = document.createElement('p');
-    message.textContent = list ? 'Nada salvo aqui. Marque jogos nas promoções.' : 'Nenhum jogo com esses filtros.';
-    grid.replaceChildren(message);
+  if (!keepPage) page = 1;
+  renderPage();
+}
+
+function renderPage() {
+  const pages = Math.max(1, Math.ceil(view.length / PAGE_SIZE));
+  page = Math.min(Math.max(page, 1), pages);
+  const slice = view.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const fragment = document.createDocumentFragment();
+  slice.forEach((game, i) => fragment.append(createRow(game, onSale.has(game.id), i < EAGER)));
+  if (!slice.length) {
+    fragment.append(el('li', { className: 'empty', textContent: $('list').value ? 'Nada salvo aqui. Marque jogos nas promoções.' : 'Nenhum jogo com esses filtros.' }));
   }
-  $('count').textContent = `· ${view.length} ${view.length === 1 ? 'jogo' : 'jogos'}`;
+  $('games').replaceChildren(fragment);
+
+  for (const pager of document.querySelectorAll('.pager')) {
+    pager.hidden = pages <= 1;
+    pager.querySelector('[data-info]').textContent = `Página ${page} de ${pages}`;
+    pager.querySelector('[data-prev]').disabled = page <= 1;
+    pager.querySelector('[data-next]').disabled = page >= pages;
+  }
+  const total = view.length.toLocaleString('pt-BR');
+  $('count').textContent = `· ${total} ${view.length === 1 ? 'jogo' : 'jogos'}`;
+}
+
+function goToPage(number) {
+  page = number;
+  renderPage();
+  $('pagerTop').scrollIntoView({ block: 'start' }); // back to the top of the new page
+}
+
+// ===== Details panel (side drawer) =====
+const drawer = $('drawer');
+const backdrop = $('backdrop');
+let drawerTrigger = null;  // the button that opened the panel (focus goes back to it)
+let detailsRequest = null; // AbortController of the details request in flight
+
+const note = (text) => el('p', { className: 'note', textContent: text });
+const section = (title, ...content) => el('section', {}, el('h3', { textContent: title }), ...content);
+function definitionList(rows) { // skips empty values
+  const list = el('dl', { className: 'detail-list' });
+  for (const [label, value] of rows) {
+    const text = Array.isArray(value) ? value.join(', ') : value;
+    if (text) list.append(el('dt', { textContent: label }), el('dd', { textContent: String(text) }));
+  }
+  return list;
+}
+
+// everything we already know from the list (works for both stores)
+function drawerBasics(game) {
+  const meta = el('div', { className: 'game-meta' });
+  addTags(meta, game);
+  const select = inventorySelect(game);
+  select.onchange = () => markGame(game, select.value);
+  return [
+    el('img', { className: 'drawer-cover', src: game.cover || game.thumbnail || '', alt: '', width: 460, height: 215 }),
+    meta,
+    el('p', { className: 'game-price' }, ...priceParts(game, onSale.has(game.id))),
+    el('div', { className: 'drawer-actions' }, select,
+      el('a', { href: game.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Abrir na loja' })),
+    section('Informações', definitionList([
+      ['Loja', game.store === 'psn' ? 'PlayStation Store' : 'Steam'],
+      ['Plataformas', game.platforms],
+      ['Gêneros', game.categories],
+      ['Preço original', game.originalText],
+      ['Preço promocional', onSale.has(game.id) ? game.finalText : ''],
+      ['Desconto', onSale.has(game.id) ? `${game.discount}%` : ''],
+    ])),
+  ];
+}
+
+// specs that only the Steam API gives (loaded on demand)
+function steamDetailNodes(d) {
+  const nodes = [];
+  if (d.description) nodes.push(section('Sobre o jogo', el('p', { className: 'prose', textContent: d.description })));
+  nodes.push(section('Especificações', definitionList([
+    ['Lançamento', d.releaseDate], ['Desenvolvedora', d.developers], ['Editora', d.publishers],
+    ['Gêneros (Steam)', d.genres], ['Recursos', d.features], ['Sistemas', d.platforms],
+    ['Idiomas', d.languages], ['Metacritic', d.metacritic],
+  ])));
+  if (d.requirements.minimum) nodes.push(section('Requisitos mínimos (PC)', el('pre', { className: 'requirements', textContent: d.requirements.minimum })));
+  if (d.requirements.recommended) nodes.push(section('Requisitos recomendados (PC)', el('pre', { className: 'requirements', textContent: d.requirements.recommended })));
+  return nodes;
+}
+
+async function loadSteamDetails(game, box, signal) {
+  try {
+    const response = await fetch(`/api/details/steam/${game.id}`, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const details = await response.json();
+    if (!signal.aborted) box.replaceChildren(...steamDetailNodes(details));
+  } catch (error) {
+    if (error.name !== 'AbortError') box.replaceChildren(note('Não foi possível carregar as especificações agora. As informações acima continuam valendo, e a página da loja tem todos os detalhes.'));
+  }
+}
+
+function openDetails(game, trigger) {
+  drawerTrigger = trigger;
+  detailsRequest?.abort();
+  detailsRequest = new AbortController();
+
+  const isSteam = game.store !== 'psn' && /^\d+$/.test(game.id);
+  const box = el('div', { className: 'details' }, note(isSteam ? 'Carregando especificações…'
+    : 'A lista de ofertas da PlayStation Store não traz descrição nem especificações. Abra a página do jogo na loja para ver tudo.'));
+
+  $('drawerTitle').textContent = game.title;
+  $('drawerBody').replaceChildren(...drawerBasics(game), box);
+  $('drawerBody').scrollTop = 0;
+
+  drawer.classList.add('is-open');
+  backdrop.classList.add('is-open');
+  drawer.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('drawer-open');
+  $('app').inert = true; // keyboard and screen readers stay inside the panel
+  $('drawerClose').focus();
+  if (isSteam) loadSteamDetails(game, box, detailsRequest.signal);
+}
+
+function closeDetails() {
+  if (!drawer.classList.contains('is-open')) return;
+  detailsRequest?.abort();
+  drawer.classList.remove('is-open');
+  backdrop.classList.remove('is-open');
+  drawer.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('drawer-open');
+  $('app').inert = false;
+  drawerTrigger?.focus();
 }
 
 // ===== Data =====
-const setStatus = (text) => { $('statusText').textContent = text; };
+function fillGenres(genres) {
+  const select = $('genre');
+  const current = select.value;
+  select.replaceChildren(new Option('Todos os gêneros', ''), ...genres.map((g) => new Option(`${g.name} (${g.count})`, g.name)));
+  select.value = genres.some((g) => g.name === current) ? current : '';
+}
 
 async function loadDeals(force = false) {
   $('refresh').disabled = true;
@@ -184,8 +267,8 @@ async function loadDeals(force = false) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     games = data.games;
-    for (const game of games) game.key = game.title.toLowerCase(); // computed once, not on every keystroke
     onSale = new Set(games.map((g) => g.id));
+    fillGenres(data.genres || []);
     if (!force) $('minDiscount').value = data.minDiscount;
     setStatus(Object.entries(data.stores).map(([name, s]) => {
       const label = name === 'psn' ? 'PSN' : 'Steam';
@@ -202,22 +285,36 @@ async function loadDeals(force = false) {
   }
 }
 
-// ===== Events (one listener per kind, shared by all cards) =====
-const grid = $('games');
-grid.addEventListener('change', (event) => {
+// ===== Events (one listener per kind, shared by all rows) =====
+const list = $('games');
+list.addEventListener('click', (event) => { // the title button covers the whole row, except the select and the link
+  const open = event.target.closest('.game-open');
+  const game = open && gameOfRow.get(open.closest('li'));
+  if (game) openDetails(game, open);
+});
+list.addEventListener('change', (event) => {
   const select = event.target.closest('select');
-  const game = select && cardGames.get(select.closest('article'));
+  const game = select && gameOfRow.get(select.closest('li'));
   if (game) markGame(game, select.value);
 });
-grid.addEventListener('error', (event) => { // image failed: fall back to the thumbnail, once
+list.addEventListener('error', (event) => { // image failed: fall back to the thumbnail, once
   const img = event.target;
-  const game = img.tagName === 'IMG' && cardGames.get(img.closest('article'));
+  const game = img.tagName === 'IMG' && gameOfRow.get(img.closest('li'));
   if (game?.thumbnail && img.src !== game.thumbnail) img.src = game.thumbnail;
 }, true);
 
+$('drawerClose').addEventListener('click', closeDetails);
+backdrop.addEventListener('click', closeDetails);
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDetails(); });
+
+for (const pager of document.querySelectorAll('.pager')) {
+  pager.querySelector('[data-prev]').addEventListener('click', () => goToPage(page - 1));
+  pager.querySelector('[data-next]').addEventListener('click', () => goToPage(page + 1));
+}
+
 let searchTimer;
 $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderGames, 120); });
-for (const id of ['sort', 'minDiscount', 'list']) $(id).addEventListener('input', renderGames);
+for (const id of ['sort', 'genre', 'minDiscount', 'list']) $(id).addEventListener('input', () => renderGames());
 
 const tabs = document.querySelectorAll('.tab');
 for (const tab of tabs) {

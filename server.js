@@ -8,6 +8,7 @@ import { collectSteamDeals } from './src/scraper.js';
 import { collectPsnDeals } from './src/psn.js';
 import { compareWithHistory, notify } from './src/history.js';
 import { samples } from './src/fallback.js';
+import { getSteamDetails } from './src/details.js';
 
 // ---- config ----
 const PORT = Number(process.env.PORT) || 3000;
@@ -68,7 +69,16 @@ function buildPayload() {
     stores[store] = { source: s.cache ? (s.error ? 'cache' : 'ok') : 'no-data', updatedAt: s.cache?.updatedAt ?? null, error: s.error };
     games = games.concat(s.cache?.games ?? (store === 'steam' ? samples.map((g) => ({ ...g, store: 'steam', platforms: ['PC'] })) : []));
   }
-  const body = JSON.stringify({ stores, minDiscount: Number(process.env.MIN_DISCOUNT) || 0, games: games.map(slim) });
+  // genres for the page's select: every category with its game count, plus "Outros" for games without one
+  const counts = new Map();
+  let withoutGenre = 0;
+  for (const game of games) {
+    if (game.categories?.length) for (const name of game.categories) counts.set(name, (counts.get(name) || 0) + 1);
+    else withoutGenre++;
+  }
+  const genres = [...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+  if (withoutGenre) genres.push({ name: 'Outros', count: withoutGenre });
+  const body = JSON.stringify({ stores, minDiscount: Number(process.env.MIN_DISCOUNT) || 0, genres, games: games.map(slim) });
   return { body, gzip: gzipSync(body), etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` };
 }
 
@@ -83,6 +93,16 @@ app.get('/api/deals', async (req, res) => {
   if (req.fresh) return res.sendStatus(304); // the browser already has this exact answer
   if (req.acceptsEncodings('gzip')) { res.set('Content-Encoding', 'gzip'); return res.send(payload.gzip); }
   res.send(payload.body);
+});
+
+// specs of one Steam game for the side panel (fetched on demand, cached for 6 hours)
+app.get('/api/details/steam/:id', async (req, res) => {
+  if (!/^\d{1,10}$/.test(req.params.id)) return res.sendStatus(400);
+  try {
+    res.set('Cache-Control', 'public, max-age=3600').json(await getSteamDetails(req.params.id));
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
 });
 
 // called by GitHub Actions: wakes the server up and forces a collection

@@ -1,6 +1,6 @@
 # Steam Deals
 
-A Node.js web scraper that collects discounted games from **Steam** and the **PlayStation Store (PSN, pt-BR)** and shows them in a clean web interface, organized in carousels by category.
+A Node.js web scraper that collects discounted games from **Steam** and the **PlayStation Store (PSN, pt-BR)** and shows them in a clean web interface, in a filterable, paginated list.
 
 ![Node.js](https://img.shields.io/badge/Node.js-1E1E1E?logo=nodedotjs&logoColor=EFEFEF)
 ![Express](https://img.shields.io/badge/Express-1E1E1E?logo=express&logoColor=EFEFEF)
@@ -12,13 +12,12 @@ A Node.js web scraper that collects discounted games from **Steam** and the **Pl
 ## Features
 
 - Deals from Steam (HTML search results) and PSN (GraphQL API)
-- Cards with cover, discount, original and sale price, store, platform (PC, PS4, PS5) and a direct link to the game page
+- Games in a structured list: cover, title, store, platform, genres, discount, original and sale price, and a direct link to the store page
 - Store tabs in the title: **Canal geral** (both stores), Steam and PSN
-- **One carousel per category**
-  - Steam: Todos da Steam, Ação e Aventura, RPG e Mundo Aberto, Indie e Estratégia
-  - PSN: Todos da PSN, Exclusivos e Narrativa, Ação e Combate, Multiplayer e Cooperativo
-- Each carousel shows 10 games and a "Ver mais" card that expands the same carousel with the rest; arrows on desktop, swipe on touch screens
-- Search by name, sort by discount, price or name, minimum discount filter (applied inside every carousel)
+- **Genre select** to filter the list (Steam genres come from store tags, PSN genres from title rules)
+- Search over every collected game: by name, genre, platform or store (accent-insensitive; all words must match), plus sorting and a minimum discount filter
+- **Pagination** with 80 games per page (previous, next and current page indicator)
+- **Side panel** with the details of any game: price, platforms, genres and, for Steam, description, release date, developer, publisher, languages, Metacritic and PC requirements
 - Personal inventory (wishlist and owned games), saved in your browser
 - Price history per store, with "Nova" and "Queda de preço" badges
 - Optional Discord alerts for new deals and price drops
@@ -48,13 +47,13 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 3. Copy `extensions.persistedQuery.sha256Hash` to `PSN_SHA256_HASH` and `variables.id` to `PSN_CATEGORY_ID` in your `.env`.
 4. Restart the server. If the hash expires, repeat these steps.
 
-## Categories
+## Genres
 
-- The two "Todos" carousels hold every game of the store. The others use `game.categories`, filled in `src/categories.js`; a game can appear in more than one of them.
-- **Steam:** the store tags of each result (`data-ds-tagids`) are matched to the categories (Action and Adventure, RPG and Open World, Indie and Strategy).
-- **PSN:** the deals list has no genre data, so games are matched by title with the rules in `src/categories.js`. This is a heuristic, so edit the lists to your taste. A game with no match still appears in "Todos da PSN".
-- Empty categories are hidden.
-- After updating from a version without categories, the stored snapshot (`data/snapshot-*.json`) has no categories. They appear after the next collection, or delete those files.
+- Each game has `game.categories`, filled in `src/categories.js`; a game can have more than one. Games with none are listed under "Outros".
+- **Steam:** the store tags of each result (`data-ds-tagids`) are matched to the genres (Ação e Aventura, RPG e Mundo Aberto, Indie e Estratégia).
+- **PSN:** the deals list has no genre data, so games are matched by title with the rules in `src/categories.js` (Exclusivos e Narrativa, Ação e Combate, Multiplayer e Cooperativo). This is a heuristic, so edit the lists to your taste.
+- The server sends the list of genres with their counts, and the page builds the select from it.
+- After updating from an older version, the stored snapshot (`data/snapshot-*.json`) may lack genres. They appear after the next collection, or delete those files.
 
 ## Configuration
 
@@ -63,7 +62,7 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 | `PORT` | `3000` | Server port |
 | `STEAM_CC` | `br` | Steam store country (affects prices) |
 | `STEAM_LANG` | `brazilian` | Steam store language |
-| `MAX_PAGES` | `10` | Steam result pages of 50 games to collect (max 40) |
+| `MAX_PAGES` | `100` | Steam result pages of 50 games to collect (max 200); collection stops when the deals end |
 | `STEAM_SORT` | | Optional Steam sort, e.g. `Price_ASC` or `Released_DESC` (empty = relevance) |
 | `CACHE_MINUTES` | `60` | Cache duration |
 | `MIN_DISCOUNT` | `0` | Initial minimum discount (%) |
@@ -71,7 +70,7 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 | `PSN_CATEGORY_ID` | | PSN deals category ID (required for PSN); several IDs can be separated by commas |
 | `PSN_OPERATION` | `categoryGridRetrieve` | PSN GraphQL operation name |
 | `PSN_PAGE_SIZE` | `48` | PSN items per request (max 100) |
-| `PSN_MAX_PAGES` | `10` | PSN pages to collect per category (max 30) |
+| `PSN_MAX_PAGES` | `40` | PSN pages to collect per category (max 100); collection stops at the last page |
 | `PSN_VARIABLES_EXTRA` | | Optional JSON merged into the GraphQL variables |
 | `CRON_TOKEN` | | Secret used by the scheduled refresh |
 | `DISCORD_WEBHOOK_URL` | | Optional webhook for deal alerts |
@@ -81,6 +80,7 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 
 - `GET /api/deals` returns all games and the status of each store (gzip + `ETag`)
 - `GET /api/deals?refresh=1` requests fresh data (at most once every 30 seconds)
+- `GET /api/details/steam/:id` returns the specs of one Steam game (description, release date, developer, publisher, languages, requirements); fetched on demand and cached for 6 hours
 - `POST /api/refresh` forces a collection; requires `Authorization: Bearer <CRON_TOKEN>`
 
 ## Project structure
@@ -90,14 +90,15 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 ├── src/
 │   ├── scraper.js         # Steam collector
 │   ├── psn.js             # PSN GraphQL collector
-│   ├── categories.js      # Steam tags and PSN title rules -> categories
+│   ├── categories.js      # Steam tags and PSN title rules -> genres
+│   ├── details.js         # Steam game specs for the side panel
 │   ├── history.js         # price history, change detection and alerts
 │   └── fallback.js        # Steam sample data
 ├── public/
-│   ├── index.html         # page and <template>s (carousel section, game card)
+│   ├── index.html         # page and <template> of a list row, side panel
 │   ├── style.css
-│   ├── app.js             # tabs, filters, carousels, "Ver mais" and inventory
-│   └── img/               # store icons and favicon
+│   ├── app.js             # tabs, filters, pagination, side panel and inventory
+│   └── img/               # store icons and favicons
 └── .github/workflows/refresh.yml
 ```
 
@@ -106,8 +107,8 @@ The PlayStation Store API requires a `sha256Hash` that Sony rotates from time to
 - The API answer is built and gzip-compressed once per collection, carries an `ETag` (the browser gets a tiny `304` when nothing changed) and only includes the fields the page uses.
 - The last collection is saved to `data/snapshot-*.json` and loaded on startup, and a collection starts right when the server boots, so the first visit does not wait for the stores.
 - Steam pages are fetched two at a time; the PSN keeps its pauses to avoid blocks.
-- The page draws 10 cards per carousel and adds the rest only when you click "Ver mais", in small batches. Search, sort and filters still run over every game in memory.
-- Card markup is a `<template>` cloned per game, one listener serves all cards, and the first images load with high priority.
+- The page draws one page of 80 rows at a time; search, sort and filters run over every game in memory. Row markup is a `<template>` cloned per game, one listener serves all rows, and the first images load with high priority.
+- Game specs are fetched only when you open the side panel, once per game (cached on the server).
 - Images and icons are cached for a week; HTML, CSS and JS are revalidated so updates show up immediately.
 
 ## Deployment

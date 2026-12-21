@@ -16,7 +16,7 @@ function getConfig() {
     categoryIds: categoryId.split(',').map((id) => id.trim()).filter(Boolean), // several IDs separated by comma
     operation: process.env.PSN_OPERATION || 'categoryGridRetrieve',
     pageSize: Math.min(Number(process.env.PSN_PAGE_SIZE) || 48, 100),
-    pages: Math.min(Number(process.env.PSN_MAX_PAGES) || 10, 30),
+    pages: Math.min(Number(process.env.PSN_MAX_PAGES) || 40, 100),
   };
 }
 
