@@ -8,7 +8,7 @@ import { collectSteamDeals } from './src/scraper.js';
 import { collectPsnDeals } from './src/psn.js';
 import { compareWithHistory, notify } from './src/history.js';
 import { samples } from './src/fallback.js';
-import { getSteamDetails } from './src/details.js';
+import { getSteamDetails, getSteamBundlesForApp } from './src/details.js';
 
 // ---- config ----
 const PORT = Number(process.env.PORT) || 3000;
@@ -19,7 +19,7 @@ const collectors = { steam: collectSteamDeals, psn: collectPsnDeals };
 
 // ---- state: one cache per store ----
 const state = Object.fromEntries(Object.keys(collectors).map((s) =>
-  [s, { cache: null, error: null, inFlight: null, lastAttempt: 0 }]));
+  [s, { cache: null, partial: null, error: null, inFlight: null, lastAttempt: 0 }]));
 let payload = null; // the API answer (JSON + gzip + ETag), rebuilt only when some store changes
 
 // Last good collection is saved to disk and loaded on startup, so the first visit never waits for the stores.
@@ -41,17 +41,23 @@ async function refreshStore(store, force) {
   // at least 30 s between manual refreshes, to avoid overloading the stores
   if (!s.inFlight && (age > CACHE_TTL || (force && age > 30_000))) {
     s.lastAttempt = Date.now();
-    s.inFlight = collectors[store]()
+    // while collecting, the games found so far are served too (the page polls until the collection ends)
+    s.inFlight = collectors[store]((partial) => {
+      for (const game of partial) { game.store = store; game.platforms ??= ['PC']; }
+      s.partial = partial;
+      payload = null;
+    })
       .then(async (list) => {
         for (const game of list) { game.store = store; game.platforms ??= ['PC']; }
         const changes = await compareWithHistory(store, list);
         s.cache = { games: list, updatedAt: new Date().toISOString() };
+        s.partial = null;
         s.error = null;
         saveSnapshot(store, s.cache);
         await notify(store, changes);
       })
       .catch((error) => { s.error = error.message; console.error(`Falha na coleta (${store}):`, error.message); })
-      .finally(() => { s.inFlight = null; payload = null; });
+      .finally(() => { s.inFlight = null; s.partial = null; payload = null; });
   }
   // with data already cached, answer right away and let the collection finish in the background
   if (!s.cache || force) await s.inFlight;
@@ -66,8 +72,11 @@ function buildPayload() {
   const stores = {};
   let games = [];
   for (const [store, s] of Object.entries(state)) {
-    stores[store] = { source: s.cache ? (s.error ? 'cache' : 'ok') : 'no-data', updatedAt: s.cache?.updatedAt ?? null, error: s.error };
-    games = games.concat(s.cache?.games ?? (store === 'steam' ? samples.map((g) => ({ ...g, store: 'steam', platforms: ['PC'] })) : []));
+    const loading = !s.cache && !!s.inFlight; // first collection still running: partial results only
+    const found = s.cache?.games ?? s.partial ?? (store === 'steam' && !loading ? samples.map((g) => ({ ...g, store: 'steam', platforms: ['PC'] })) : []);
+    stores[store] = { source: s.cache ? (s.error ? 'cache' : 'ok') : loading ? 'loading' : 'no-data',
+      updatedAt: s.cache?.updatedAt ?? null, error: s.error, busy: !!s.inFlight, count: found.length };
+    games = games.concat(found);
   }
   // genres for the page's select: every category with its game count, plus "Outros" for games without one
   const counts = new Map();
@@ -86,8 +95,14 @@ function buildPayload() {
 const app = express();
 app.disable('x-powered-by');
 
+// a collection can take minutes now that there is no page limit, so answers never wait for it to end:
+// the first collection gets 3 s (then the games found so far are sent), a refresh with data in cache gets 1 s
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); });
+
 app.get('/api/deals', async (req, res) => {
-  await refreshAll(req.query.refresh === '1');
+  // "cold" = a store with nothing in cache that is collecting now (or is about to)
+  const cold = Object.values(state).some((s) => !s.cache && (s.inFlight || Date.now() - s.lastAttempt > CACHE_TTL));
+  await Promise.race([refreshAll(req.query.refresh === '1'), pause(cold ? 3000 : 1000)]);
   payload ??= buildPayload();
   res.set({ 'Content-Type': 'application/json; charset=utf-8', ETag: payload.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' });
   if (req.fresh) return res.sendStatus(304); // the browser already has this exact answer
@@ -105,11 +120,21 @@ app.get('/api/details/steam/:id', async (req, res) => {
   }
 });
 
+// the bundles that include one Steam game (read from its store page; cached for 6 hours)
+app.get('/api/details/steam/:id/bundles', async (req, res) => {
+  if (!/^\d{1,10}$/.test(req.params.id)) return res.sendStatus(400);
+  try {
+    res.set('Cache-Control', 'public, max-age=3600').json(await getSteamBundlesForApp(req.params.id));
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // called by GitHub Actions: wakes the server up and forces a collection
 app.post('/api/refresh', async (req, res) => {
   if (!process.env.CRON_TOKEN || req.get('authorization') !== `Bearer ${process.env.CRON_TOKEN}`) return res.sendStatus(401);
-  await refreshAll(true);
-  res.json({ ok: true, stores: Object.fromEntries(Object.entries(state).map(([s, v]) => [s, v.error ?? 'ok'])) });
+  await Promise.race([refreshAll(true), pause(8000)]); // starts the collection; it keeps running in the background
+  res.json({ ok: true, stores: Object.fromEntries(Object.entries(state).map(([s, v]) => [s, v.error ?? (v.inFlight ? 'coletando' : 'ok')])) });
 });
 
 // store images rarely change: one week in cache. Icons, html, css and js are revalidated (ETag) so updates show up at once

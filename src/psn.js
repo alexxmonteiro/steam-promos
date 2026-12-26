@@ -16,7 +16,7 @@ function getConfig() {
     categoryIds: categoryId.split(',').map((id) => id.trim()).filter(Boolean), // several IDs separated by comma
     operation: process.env.PSN_OPERATION || 'categoryGridRetrieve',
     pageSize: Math.min(Number(process.env.PSN_PAGE_SIZE) || 48, 100),
-    pages: Math.min(Number(process.env.PSN_MAX_PAGES) || 40, 100),
+    pages: Number(process.env.PSN_MAX_PAGES) > 0 ? Math.min(Number(process.env.PSN_MAX_PAGES), 500) : 500 // empty/0 = until the last page,
   };
 }
 
@@ -76,7 +76,7 @@ function normalize(p) {
   };
 }
 
-export async function collectPsnDeals() {
+export async function collectPsnDeals(onPartial = () => {}) {
   const config = getConfig();
   const games = new Map();
   for (const categoryId of config.categoryIds) {
@@ -85,6 +85,7 @@ export async function collectPsnDeals() {
         if (page || games.size) await sleep(1500 + Math.random() * 1500);
         const grid = await queryPage(config, categoryId, page * config.pageSize);
         for (const p of grid.products) { const game = normalize(p); if (game) games.set(game.id, game); }
+        onPartial([...games.values()]);
         if (grid.pageInfo?.isLast || !grid.products.length) break;
       } catch (error) {
         if (!games.size) throw error;

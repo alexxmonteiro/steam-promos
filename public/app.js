@@ -57,6 +57,29 @@ const sorters = {
   name: byTitle,
 };
 
+// ===== Images: a chain of candidates, so a missing banner never shows up as a broken icon =====
+// Older Steam games have no art at the usual address, so the next candidates are tried one by one.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+
+function imageChain(game) {
+  const steamId = game.store !== 'psn' && /^\d+$/.test(game.id) ? game.id : null;
+  const art = (path) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamId}/${path}`;
+  return [...new Set([game.cover, game.thumbnail, ...(steamId ? [
+    `https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/${steamId}/header.jpg`,
+    art('capsule_616x353.jpg'), art('capsule_231x87.jpg')] : [])].filter(Boolean))];
+}
+function failImage(img) { img.classList.add('failed'); img.src = BLANK; } // an empty frame instead of a broken icon
+function showImage(img, game) {
+  const [first] = imageChain(game);
+  if (first) img.src = first; else failImage(img);
+}
+function nextImage(img, game) { // called when the current image failed to load
+  if (img.classList.contains('failed')) return;
+  const chain = imageChain(game);
+  const next = chain[chain.indexOf(img.getAttribute('src')) + 1];
+  if (next) img.src = next; else failImage(img);
+}
+
 // ===== Pieces shared by the list rows and the details panel =====
 function addTags(container, game) {
   const add = (text, className = 'tag') => container.append(el('span', { className, textContent: text }));
@@ -87,7 +110,7 @@ function createRow(game, isOnSale, eager) {
 
   const img = row.querySelector('img');
   if (eager) { img.setAttribute('loading', 'eager'); img.setAttribute('fetchpriority', 'high'); }
-  img.src = game.cover || game.thumbnail || '';
+  showImage(img, game);
 
   const open = row.querySelector('.game-open');
   open.textContent = game.title;
@@ -172,12 +195,15 @@ function definitionList(rows) { // skips empty values
 
 // everything we already know from the list (works for both stores)
 function drawerBasics(game) {
+  const cover = el('img', { className: 'drawer-cover', alt: '', width: 460, height: 215 });
+  cover.addEventListener('error', () => nextImage(cover, game));
+  showImage(cover, game);
   const meta = el('div', { className: 'game-meta' });
   addTags(meta, game);
   const select = inventorySelect(game);
   select.onchange = () => markGame(game, select.value);
   return [
-    el('img', { className: 'drawer-cover', src: game.cover || game.thumbnail || '', alt: '', width: 460, height: 215 }),
+    cover,
     meta,
     el('p', { className: 'game-price' }, ...priceParts(game, onSale.has(game.id))),
     el('div', { className: 'drawer-actions' }, select,
@@ -207,12 +233,43 @@ function steamDetailNodes(d) {
   return nodes;
 }
 
+// bundles that include this game (Steam only): name, discount, prices and a link to the bundle page
+const BUNDLES_TITLE = 'Bundles com este jogo';
+function bundleNodes(list) {
+  if (!list.length) return [section(BUNDLES_TITLE, note('Nenhum bundle encontrado para este jogo.'))];
+  const items = list.map((bundle) => {
+    const price = el('p', { className: 'game-price' });
+    if (bundle.discount) price.append(el('span', { className: 'badge', textContent: `-${bundle.discount}%` }));
+    if (bundle.discount && bundle.originalText) price.append(el('s', { textContent: bundle.originalText }));
+    if (bundle.finalText) price.append(el('strong', { textContent: bundle.finalText }));
+    return el('li', {},
+      el('a', { href: bundle.url, target: '_blank', rel: 'noopener noreferrer', textContent: bundle.name }),
+      ...(bundle.games ? [el('span', { className: 'note', textContent: `${bundle.games} jogos no bundle` })] : []),
+      price);
+  });
+  return [section(`${BUNDLES_TITLE} (${list.length})`, el('ul', { className: 'bundle-list' }, ...items))];
+}
+
+async function loadSteamBundles(game, box, signal) {
+  try {
+    const response = await fetch(`/api/details/steam/${game.id}/bundles`, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const list = await response.json();
+    if (!signal.aborted) box.replaceChildren(...bundleNodes(list));
+  } catch (error) {
+    if (error.name !== 'AbortError') box.replaceChildren(section(BUNDLES_TITLE, note('Não foi possível verificar os bundles deste jogo agora.')));
+  }
+}
+
 async function loadSteamDetails(game, box, signal) {
   try {
     const response = await fetch(`/api/details/steam/${game.id}`, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const details = await response.json();
-    if (!signal.aborted) box.replaceChildren(...steamDetailNodes(details));
+    if (signal.aborted) return;
+    box.replaceChildren(...steamDetailNodes(details));
+    const cover = $('drawerBody').querySelector('.drawer-cover'); // every candidate failed: use the banner Steam just told us about
+    if (cover?.classList.contains('failed') && details.headerImage) { cover.classList.remove('failed'); cover.src = details.headerImage; }
   } catch (error) {
     if (error.name !== 'AbortError') box.replaceChildren(note('Não foi possível carregar as especificações agora. As informações acima continuam valendo, e a página da loja tem todos os detalhes.'));
   }
@@ -224,11 +281,12 @@ function openDetails(game, trigger) {
   detailsRequest = new AbortController();
 
   const isSteam = game.store !== 'psn' && /^\d+$/.test(game.id);
+  const bundleBox = el('div', { className: 'bundles' }, section(BUNDLES_TITLE, note('Procurando bundles…')));
   const box = el('div', { className: 'details' }, note(isSteam ? 'Carregando especificações…'
     : 'A lista de ofertas da PlayStation Store não traz descrição nem especificações. Abra a página do jogo na loja para ver tudo.'));
 
   $('drawerTitle').textContent = game.title;
-  $('drawerBody').replaceChildren(...drawerBasics(game), box);
+  $('drawerBody').replaceChildren(...drawerBasics(game), ...(isSteam ? [bundleBox] : []), box);
   $('drawerBody').scrollTop = 0;
 
   drawer.classList.add('is-open');
@@ -237,7 +295,10 @@ function openDetails(game, trigger) {
   document.body.classList.add('drawer-open');
   $('app').inert = true; // keyboard and screen readers stay inside the panel
   $('drawerClose').focus();
-  if (isSteam) loadSteamDetails(game, box, detailsRequest.signal);
+  if (isSteam) {
+    loadSteamBundles(game, bundleBox, detailsRequest.signal);
+    loadSteamDetails(game, box, detailsRequest.signal);
+  }
 }
 
 function closeDetails() {
@@ -259,13 +320,23 @@ function fillGenres(genres) {
   select.value = genres.some((g) => g.name === current) ? current : '';
 }
 
-async function loadDeals(force = false) {
-  $('refresh').disabled = true;
-  setStatus('Buscando promoções…');
+const POLL_MS = 5000;
+let pollTimer;
+let lastEtag = '';
+
+// poll = true: silent re-check while a collection is running (no spinner, keeps the current page)
+async function loadDeals({ force = false, poll = false } = {}) {
+  clearTimeout(pollTimer);
+  if (!poll) { $('refresh').disabled = true; setStatus('Buscando promoções…'); }
   try {
     const response = await fetch(force ? '/api/deals?refresh=1' : '/api/deals');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const etag = response.headers?.get?.('ETag') ?? '';
+    const unchanged = poll && etag && etag === lastEtag; // nothing new since the last check
+    lastEtag = etag;
     const data = await response.json();
+    if (Object.values(data.stores).some((s) => s.busy)) pollTimer = setTimeout(() => loadDeals({ poll: true }), POLL_MS);
+    if (unchanged) return;
     games = data.games;
     onSale = new Set(games.map((g) => g.id));
     fillGenres(data.genres || []);
@@ -273,15 +344,17 @@ async function loadDeals(force = false) {
     setStatus(Object.entries(data.stores).map(([name, s]) => {
       const label = name === 'psn' ? 'PSN' : 'Steam';
       const time = s.updatedAt && new Date(s.updatedAt).toLocaleString('pt-BR');
-      if (s.source === 'ok') return `${label}: atualizado em ${time}.`;
-      if (s.source === 'cache') return `${label}: falhou (${s.error}); dados de ${time}.`;
-      return `${label}: sem dados (${s.error})${name === 'steam' ? '. Mostrando exemplos fictícios' : ''}.`;
+      if (s.source === 'loading') return `${label}: coletando… ${s.count} jogos até agora.`;
+      const busy = s.busy ? ' Atualizando…' : '';
+      if (s.source === 'ok') return `${label}: atualizado em ${time}.${busy}`;
+      if (s.source === 'cache') return `${label}: falhou (${s.error}); dados de ${time}.${busy}`;
+      return `${label}: sem dados (${s.error})${name === 'steam' ? '. Mostrando exemplos fictícios' : ''}.${busy}`;
     }).join(' '));
-    renderGames();
+    renderGames({ keepPage: poll });
   } catch (error) {
     setStatus(`Não foi possível falar com o servidor (${error.message}). Tente novamente.`);
   } finally {
-    $('refresh').disabled = false;
+    if (!poll) $('refresh').disabled = false;
   }
 }
 
@@ -297,10 +370,10 @@ list.addEventListener('change', (event) => {
   const game = select && gameOfRow.get(select.closest('li'));
   if (game) markGame(game, select.value);
 });
-list.addEventListener('error', (event) => { // image failed: fall back to the thumbnail, once
+list.addEventListener('error', (event) => { // image failed: try the next candidate
   const img = event.target;
   const game = img.tagName === 'IMG' && gameOfRow.get(img.closest('li'));
-  if (game?.thumbnail && img.src !== game.thumbnail) img.src = game.thumbnail;
+  if (game) nextImage(img, game);
 }, true);
 
 $('drawerClose').addEventListener('click', closeDetails);
@@ -324,5 +397,5 @@ for (const tab of tabs) {
     renderGames();
   };
 }
-$('refresh').onclick = () => loadDeals(true);
+$('refresh').onclick = () => loadDeals({ force: true });
 loadDeals();

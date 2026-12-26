@@ -60,6 +60,7 @@ a:hover { color:var(--red); }
 .game-actions { position:relative; z-index:1; display:flex; align-items:center; gap:14px; } /* above the click overlay */
 .game-actions select { height:40px; width:150px; font-size:.8rem; }
 .empty { padding:24px 0; opacity:.7; }
+.game-row img.failed, .drawer-cover.failed { background:rgb(240 242 245 / .06); } /* no banner available: an empty frame */
 @media (max-width:900px) {
   .game-row { grid-template-columns:96px minmax(0,1fr); }
   .game-price { grid-column:2; }
@@ -99,4 +100,8 @@ body.drawer-open { overflow:hidden; }
 .prose, .requirements, .note { margin:0; font-size:.875rem; line-height:1.5; }
 .requirements { font-family:inherit; font-size:.8125rem; white-space:pre-wrap; overflow-wrap:anywhere; }
 .note { opacity:.7; }
+.bundle-list { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:.875rem; }
+.bundle-list li { display:flex; flex-direction:column; gap:4px; }
+.bundle-list a { font-weight:700; text-transform:none; font-size:.9rem; }
+.bundle-list .game-price strong { font-size:1rem; }
 @media (prefers-reduced-motion:reduce) { .drawer, .backdrop { transition:none; } }
